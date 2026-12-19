@@ -16,6 +16,8 @@ import {
 	AGY_EFFORTS,
 	AgyAllowRuleSchema,
 	type AgyEffort,
+	LANGUAGES,
+	type Language,
 	migrateStoredConfig,
 	REASONING_EFFORTS,
 	REVIEWER_IDS,
@@ -311,6 +313,12 @@ export const parseAgyEffort = (
 	value: string | undefined,
 	flag = '--agy-effort',
 ): AgyEffort | undefined => parsePicklistFlag(AGY_EFFORTS, value, flag);
+
+/** `--language` */
+export const parseLanguage = (
+	value: string | undefined,
+	flag = '--language',
+): Language | undefined => parsePicklistFlag(LANGUAGES, value, flag);
 
 /** `--agy-allow-rule 'mcp(supabase/execute_sql),mcp(fmp/*)'` の形。設定の agy.allowRules と同じ検証を通す */
 export const parseAgyAllowRules = (

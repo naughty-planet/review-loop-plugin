@@ -32,6 +32,7 @@ const base = {
 	request: '# レビュー依頼: X\n\n本文\n',
 	reviewerGuide: stripFrontmatter(reviewerSkill),
 	conventionFiles: ['AGENTS.md'],
+	language: 'ja' as const,
 	lintCommand: 'npm run lint',
 	testCommand: null,
 };
@@ -56,6 +57,20 @@ describe('buildReviewerPrompt', () => {
 		expect(prompt).toContain('- lint: `npm run lint`');
 		expect(prompt).toContain('1 回目のため無し');
 		expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
+	});
+
+	test('所見を書く言語を設定に合わせる', () => {
+		const render = (language: 'ja' | 'en') =>
+			buildReviewerPrompt(template, {
+				...base,
+				language,
+				round: 1,
+				previousTree: null,
+				previousRound: [],
+			});
+		expect(render('ja')).toContain('は日本語で書く。');
+		expect(render('en')).toContain('は英語（English）で書く。');
+		expect(render('en')).not.toContain('は日本語で書く。');
 	});
 
 	test('2 回目以降は前回のツリーからの差分と対応表を含む', () => {

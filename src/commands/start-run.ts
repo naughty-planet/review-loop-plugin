@@ -1,7 +1,7 @@
 /**
  * review-loop の Run を開始する（`.tmp/review-loop/<run>/state.json` を作る）。
  *
- *   bun dist/start-run.mjs --task "<一言>" [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]
+ *   bun dist/start-run.mjs --task "<一言>" [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--language <ja|en>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]
  *
  * `--model` / `--effort` は Codex の、`--agy-model` / `--agy-effort` は agy の上書き。
  *
@@ -24,6 +24,7 @@ import {
 	listRunStates,
 	PHASE_LABELS,
 	parseAgyEffort,
+	parseLanguage,
 	parseReasoningEffort,
 	parseReviewerList,
 	type RunState,
@@ -42,7 +43,7 @@ import {
 } from '../lib/util';
 
 const usage = (): string =>
-	`Usage: ${scriptCommand('start-run')} --task "<一言>" [--reviewers <codex,agy>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]`;
+	`Usage: ${scriptCommand('start-run')} --task "<一言>" [--reviewers <codex,agy>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--language <ja|en>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]`;
 
 export const buildInitialState = (input: {
 	runId: string;
@@ -77,6 +78,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 			'--effort',
 			'--agy-model',
 			'--agy-effort',
+			'--language',
 			'--max-rounds',
 			'--auto-commit',
 			'--timeout-minutes',
@@ -96,6 +98,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 			model: values.get('--agy-model'),
 			effort: parseAgyEffort(values.get('--agy-effort')),
 		},
+		language: parseLanguage(values.get('--language')),
 		maxRounds: parsePositiveInteger(values.get('--max-rounds'), '--max-rounds'),
 		autoCommit: parseBooleanValue(values.get('--auto-commit'), '--auto-commit'),
 		timeoutMinutes: parsePositiveInteger(
@@ -158,7 +161,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	}
 	lines.push(
 		'- 次の工程: 実装とテストを終えたら',
-		`  1. write-review-request スキルを --out ${runFileDisplayPath(state.runId, roundFileName(1, 'request.md'))} で実行する`,
+		`  1. write-review-request スキルを --out ${runFileDisplayPath(state.runId, roundFileName(1, 'request.md'))} --language ${config.language} で実行する`,
 		`  2. ${scriptCommand('request-review')} --run ${state.runId} をバックグラウンドで実行し、完了を待つ`,
 	);
 	console.log(lines.join('\n'));

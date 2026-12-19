@@ -5,7 +5,7 @@
  */
 import type { Disposition } from './dispositions';
 import { DISPOSITION_LABELS } from './dispositions';
-import { REVIEWER_LABELS } from './config';
+import { type Language, LANGUAGE_LABELS, REVIEWER_LABELS } from './config';
 import type { ReviewFinding } from './review-result';
 
 export type PreviousRoundEntry = {
@@ -27,6 +27,8 @@ export type ReviewerPromptInput = {
 	reviewerGuide: string;
 	/** 規約ファイル（リポジトリルートからの相対）。無ければ空配列 */
 	conventionFiles: readonly string[];
+	/** 所見などの文章を書かせる言語 */
+	language: Language;
 	lintCommand: string | null;
 	testCommand: string | null;
 };
@@ -112,6 +114,7 @@ export const buildReviewerPrompt = (
 	interpolateTemplate(template, {
 		RUN_ID: input.runId,
 		ROUND: String(input.round),
+		LANGUAGE: LANGUAGE_LABELS[input.language],
 		REVIEWER_GUIDE: input.reviewerGuide.trim(),
 		PROJECT: renderProjectSection(input),
 		SCOPE: renderScopeSection(input),

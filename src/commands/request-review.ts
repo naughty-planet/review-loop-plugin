@@ -27,6 +27,7 @@ import reviewSchema from '../assets/review-result.schema.json';
 import promptTemplate from '../assets/reviewer-prompt.md' with { type: 'text' };
 import {
 	describeReviewerConfig,
+	LANGUAGE_LABELS,
 	REVIEWER_IDS,
 	REVIEWER_LABELS,
 	type ReviewerId,
@@ -231,7 +232,7 @@ export const renderNextStep = (state: RunState, round: number): string =>
 		'### 次の工程',
 		'1. 各所見を現物（コード・git diff・テストの実行）で検証し、addressed / rejected / out_of_scope に分ける（所見の主張をそのまま信じず、却下も推測でしない）',
 		`2. out_of_scope にする所見は、先に ${state.config.outOfScopeFile} の一覧へ、発見元「review-loop ${state.runId} <所見 ID>」の行を追記する（ファイルが無ければ record-dispositions が雛形を作る）`,
-		`3. 対応表を ${runFileDisplayPath(state.runId, roundFileName(round, 'dispositions.json'))} に書き、${scriptCommand('record-dispositions')} --run ${state.runId} を実行する（所見 0 件なら --none）`,
+		`3. 対応表を ${runFileDisplayPath(state.runId, roundFileName(round, 'dispositions.json'))} に書き、${scriptCommand('record-dispositions')} --run ${state.runId} を実行する（所見 0 件なら --none）。note は${LANGUAGE_LABELS[state.config.language]}で書く`,
 	].join('\n');
 
 const fileExists = async (path: string): Promise<boolean> => {
@@ -441,6 +442,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		conventionFiles: await resolveConventionFiles(state.config, (path) =>
 			fileExists(join(root, path)),
 		),
+		language: state.config.language,
 		lintCommand: state.config.lintCommand,
 		testCommand: state.config.testCommand,
 	});

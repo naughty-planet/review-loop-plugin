@@ -47,6 +47,30 @@ describe('applyConfigOverrides', () => {
 	});
 });
 
+describe('language', () => {
+	test('既定は日本語で、設定ファイル、引数の順に上書きし、ja / en 以外は拒否する', () => {
+		expect(applyConfigOverrides({}, {}).language).toBe('ja');
+		const config = applyConfigOverrides({ language: 'en' }, {});
+		expect(config.language).toBe('en');
+		expect(describeConfig(config).join('\n')).toContain('- 言語: 英語（English）');
+		expect(
+			applyConfigOverrides({ language: 'en' }, { language: 'ja' }).language,
+		).toBe('ja');
+		expect(() => applyConfigOverrides({ language: 'fr' }, {})).toThrow(
+			'.claude/review-loop.json の形式が不正です',
+		);
+	});
+
+	test('language が無かった頃（0.6.1 まで）の Run は日本語にし、保存済みの値は変えない', () => {
+		const { language: _, ...old } = DEFAULT_CONFIG;
+		expect(migrateStoredConfig(old)).toEqual(DEFAULT_CONFIG);
+		expect(migrateStoredConfig({ ...DEFAULT_CONFIG, language: 'en' })).toEqual({
+			...DEFAULT_CONFIG,
+			language: 'en',
+		});
+	});
+});
+
 describe('レビュアーの設定', () => {
 	test('既定は Codex だけで、reviewers で agy を足し、レビュアーごとのモデルと effort を重ねる', () => {
 		expect(DEFAULT_CONFIG.reviewers).toEqual(['codex']);

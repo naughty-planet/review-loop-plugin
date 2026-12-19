@@ -1,7 +1,7 @@
 ---
 name: review-loop
 description: 実装の完了後に、依頼書の作成 → Codex・agy（Antigravity CLI）によるレビュー → 所見の精査と修正 → 差分のみの再レビューを、対応すべき指摘が無くなるまで往復させ、コミットメッセージの作成とコミットの確認（設定により自動コミット）まで行う。「レビューループで」「Codex とレビューを往復して」「Gemini にもレビューさせて」などの依頼と /review-loop で使う。レビュー 1 回だけの依頼には使わない。
-argument-hint: "[--auto-commit] [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] <実装依頼または対象の説明>"
+argument-hint: "[--auto-commit] [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--language <ja|en>] <実装依頼または対象の説明>"
 allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/dist/*)
 ---
 
@@ -35,6 +35,7 @@ allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/dist/*)
 | `codex.model` / `codex.reasoningEffort` | `null` | Codex のモデルと effort。`null` は Codex の既定（トップレベルの `model` / `reasoningEffort` も同じ意味） |
 | `agy.model` / `agy.effort` | `null` | agy のモデル（`agy models` の ID）と effort（`low`〜`max`）。`null` は agy の既定 |
 | `agy.allowRules` | `[]` | agy へレビューの回だけ渡す MCP の許可ルール（`mcp(サーバー/ツール)` か `mcp(サーバー/*)`）。足すかどうかは依頼者が決める |
+| `language` | `"ja"` | 依頼書・所見・対応表の note・依頼者への報告を書く言語。`"ja"`（日本語）/ `"en"`（英語） |
 | `maxRounds` | `5` | レビューを出す回数の上限 |
 | `autoCommit` | `false` | `true` なら確認を挟まずにコミットする |
 | `timeoutMinutes` | `30` | 1 回のレビューの打ち切り時間（レビュアーごと） |
@@ -42,6 +43,10 @@ allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/dist/*)
 | `outOfScopeFile` | `docs/out-of-scope-todo.md` | 範囲外の問題の記録先。無ければ雛形から作られる |
 | `lintCommand` / `testCommand` | `null` | 実装と修正のあとに通すコマンド。`null` は規約ファイルの決まりに従う |
 | `checkPushAfterCommit` | `false` | `true` ならコミット後に upstream が HEAD と一致するか（post-commit フックで push されたか）を報告する |
+
+### 言語
+
+`start-run.mjs` の出力の「言語」に従い、依頼書・対応表の note・`pause-run.mjs` の `--reason`・範囲外の記録先への追記・依頼者への報告と質問（`AskUserQuestion` の選択肢を含む）をその言語で書く。script の出力は設定によらず日本語なので、英語の Run で依頼者に見せるときは内容を英語で伝える。コードとコメントは規約ファイルと既存のコードに、コミットメッセージは「コミットメッセージの書き方」に従う（この設定では変わらない）。
 
 ## 手順
 
@@ -53,7 +58,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/dist/start-run.mjs --task "<依頼の一言要約>"
 
 - 出力の Run ID（`YYYY-MM-DD.HHmmss`）を以降の `--run` に使う。進行中の Run が 1 つだけなら `--run` は省略できる。
 - 開始時点の未コミット変更が警告されたら、それもレビューとコミットに含まれる。依頼と無関係なら依頼者に確認してから進む。
-- 依頼文で `--auto-commit`・`--reviewers`・`--model`・`--effort`・`--agy-model`・`--agy-effort` が指定されたら、同名の引数（`--auto-commit true`・`--reviewers codex,agy` など）で渡す。`--model` / `--effort` は Codex の、`--agy-*` は agy の値。`--max-rounds <n>`・`--timeout-minutes <n>` も渡せる。
+- 依頼文で `--auto-commit`・`--reviewers`・`--model`・`--effort`・`--agy-model`・`--agy-effort`・`--language` が指定されたら、同名の引数（`--auto-commit true`・`--reviewers codex,agy` など）で渡す。`--model` / `--effort` は Codex の、`--agy-*` は agy の値。`--max-rounds <n>`・`--timeout-minutes <n>` も渡せる。
 - script の出力にある次の工程のコマンドは、実際のパスに展開されている。以降はそれをそのまま使ってよい。
 
 ### 1. 実装
@@ -62,7 +67,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/dist/start-run.mjs --task "<依頼の一言要約>"
 
 ### 2. 依頼書（1 回目だけ）
 
-`review-loop:write-review-request` スキルを引数 `--out .tmp/review-loop/<run>/1.request.md` で実行する。依頼書はレビュアーに毎ラウンド渡される。
+`review-loop:write-review-request` スキルを引数 `--out .tmp/review-loop/<run>/1.request.md --language <この Run の言語（ja か en）>` で実行する。依頼書はレビュアーに毎ラウンド渡される。
 
 ### 3. レビュー依頼
 

@@ -4,7 +4,7 @@
 
 Claude Code が実装し、Codex CLI と agy（Antigravity CLI。Gemini など）のどちらか、または両方がレビューし、Claude Code が所見を精査して直す、という往復を、対応すべき指摘が無くなるまで自動で続ける Claude Code プラグイン。最後にコミットメッセージを書き、確認を取ってコミットする（設定で自動コミットにもできる）。Stop フックで、ループの途中で Claude がターンを終えないようにする。
 
-このリポジトリ自体が Claude Code のマーケットプレイスになっている（[openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) と同じ形）。スキルの文面とプラグインの出力はすべて日本語（README だけ英語版もある）。
+このリポジトリ自体が Claude Code のマーケットプレイスになっている（[openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) と同じ形）。スキルの文面と script の出力は日本語。レビューの所見・依頼書・依頼者への報告は、設定の `language` で英語に切り替えられる。
 
 ## 含まれるもの
 
@@ -87,6 +87,7 @@ script はプラグインのキャッシュ（`~/.claude/plugins/cache/review-lo
 		"linkPaths": ["node_modules"],
 		"allowRules": []
 	},
+	"language": "ja",
 	"maxRounds": 5,
 	"autoCommit": false,
 	"timeoutMinutes": 30,
@@ -108,6 +109,7 @@ script はプラグインのキャッシュ（`~/.claude/plugins/cache/review-lo
 | `agy.readPaths` | `[]` | agy のサンドボックスの中のコマンドに読み取り専用で見せる場所（mise などで入れたツールチェーン）。絶対パスか `~/` で始まるパス（`~` は各自のホームになるので、チームで共有できる）。[テストを流させる](#agy-にテストを流させる)を参照 |
 | `agy.linkPaths` | `[]` | agy のレビュー用のコピーの中に、元のリポジトリの同じ場所から複製する場所（`node_modules` など .gitignore で無視された依存）。リポジトリルートからの相対パス。複製はコピーの中で書けて、元には届かない（名前はリンクで置いていた 0.6.0 までのまま） |
 | `agy.allowRules` | `[]` | agy へレビューの回だけ渡す MCP の許可ルール。`mcp(サーバー/ツール)` か `mcp(サーバー/*)` の形（`mcp(*)` と、`command(...)` など mcp 以外のルールはエラーになる）。利用者の agy の設定は変えない。[MCP のツールを使わせる](#agy-に-mcp-のツールを使わせる)を参照 |
+| `language` | `"ja"` | 依頼書・所見・対応表の note・依頼者への報告を書く言語。`"ja"`（日本語）か `"en"`（英語）。script の出力（doctor の診断など）と範囲外の記録先の雛形は日本語のまま。コミットメッセージの言語はリポジトリの慣例に従う。0.6.1 以前はこの項目を設定エラーにするので、チームで共有するなら全員が更新してから書く |
 | `maxRounds` | `5` | レビューを出す回数の上限。達したら止めて判断を仰ぐ |
 | `autoCommit` | `false` | `true` なら確認を挟まずにコミットする |
 | `timeoutMinutes` | `30` | 1 回のレビューの打ち切り時間（レビュアーごと） |
@@ -118,7 +120,7 @@ script はプラグインのキャッシュ（`~/.claude/plugins/cache/review-lo
 
 トップレベルの `model` / `reasoningEffort` は、レビュアーが Codex だけだった頃の書き方で、`codex.model` / `codex.reasoningEffort` と同じ意味になる（両方に書くとエラー）。
 
-`reviewers`・Codex のモデルと effort（`--model` / `--effort`）・agy のモデルと effort（`--agy-model` / `--agy-effort`）・`maxRounds`・`autoCommit`・`timeoutMinutes` は、依頼文の `--reviewers codex,agy` などで Run ごとに上書きできる。設定は Run の開始時に読み、状態ファイルに保存するので、途中で設定ファイルを書き換えても進行中の Run には効かない（agy が MCP の拒否で止まった Run には、`request-review` の `--agy-allow-rule` でルールを足せる。[MCP のツールを使わせる](#agy-に-mcp-のツールを使わせる)）。
+`reviewers`・Codex のモデルと effort（`--model` / `--effort`）・agy のモデルと effort（`--agy-model` / `--agy-effort`）・`language`・`maxRounds`・`autoCommit`・`timeoutMinutes` は、依頼文の `--reviewers codex,agy` などで Run ごとに上書きできる。設定は Run の開始時に読み、状態ファイルに保存するので、途中で設定ファイルを書き換えても進行中の Run には効かない（agy が MCP の拒否で止まった Run には、`request-review` の `--agy-allow-rule` でルールを足せる。[MCP のツールを使わせる](#agy-に-mcp-のツールを使わせる)）。
 
 範囲外の記録先は、1 件 1 行の Markdown の表で、`| OOS-<連番> |` で始まる行の「発見元」の欄に `review-loop <Run ID> <所見 ID>` を書く形（雛形に記入の決まりがある）。この形の行があれば、既存のファイルもそのまま使える。
 

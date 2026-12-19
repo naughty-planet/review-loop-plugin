@@ -102,7 +102,7 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		await mkdir(join(repo, '.claude'));
 		await writeFile(
 			join(repo, '.claude', 'review-loop.json'),
-			JSON.stringify({ reviewers: ['codex', 'agy'], agy: { model: 'gemini-x' } }),
+			JSON.stringify({ reviewers: ['codex', 'agy'], agy: { model: 'gemini-x' }, language: 'en' }),
 		);
 		await writeFile(join(repo, 'README.md'), '# calc\n');
 		await git(['add', '-A']);
@@ -144,6 +144,12 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		expect(retried.output).toContain('#### R1-1 [important] 0 で割る（Codex）');
 		expect(retried.output).toContain('#### R1-3 [critical] b が 0 のとき（agy）');
 		expect(retried.output).toContain('- 同じ箇所: R1-3（agy）');
+		// 設定の language が、次の工程の案内とレビュアーへの依頼文に届く
+		expect(started.output).toContain('1.request.md --language en で実行する');
+		expect(retried.output).toContain('note は英語（English）で書く');
+		expect(await readFile(join(codexDir, 'prompt-0.md'), 'utf8')).toContain(
+			'は英語（English）で書く。',
+		);
 		// Codex は 1 回だけ、agy は 2 回呼ばれ、同じ依頼文を受け取る
 		expect((await readdir(codexDir)).filter((name) => name.startsWith('prompt'))).toHaveLength(1);
 		expect(await readFile(join(agyDir, 'prompt-1.md'), 'utf8')).toBe(

@@ -845,6 +845,11 @@ var REASONING_EFFORTS = [
   "xhigh"
 ];
 var AGY_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+var LANGUAGES = ["ja", "en"];
+var LANGUAGE_LABELS = {
+  ja: "\u65E5\u672C\u8A9E",
+  en: "\u82F1\u8A9E\uFF08English\uFF09"
+};
 var DEFAULT_CONVENTION_FILES = [
   "AGENTS.md",
   "CLAUDE.md",
@@ -872,6 +877,7 @@ var ReviewLoopConfigSchema = object({
   reviewers: ReviewersSchema,
   codex: CodexConfigSchema,
   agy: AgyConfigSchema,
+  language: picklist(LANGUAGES),
   maxRounds: pipe(number(), integer(), minValue(1)),
   autoCommit: boolean(),
   timeoutMinutes: pipe(number(), integer(), minValue(1)),
@@ -885,6 +891,7 @@ var DEFAULT_CONFIG2 = {
   reviewers: ["codex"],
   codex: { model: null, reasoningEffort: null },
   agy: { model: null, effort: null, readPaths: [], linkPaths: [], allowRules: [] },
+  language: "ja",
   maxRounds: 5,
   autoCommit: false,
   timeoutMinutes: 30,
@@ -946,9 +953,9 @@ var isRecord = (value) => typeof value === "object" && value !== null && !Array.
 var migrateStoredConfig = (raw) => {
   if (!isRecord(raw))
     return raw;
-  const record = raw;
+  const record = { language: DEFAULT_CONFIG2.language, ...raw };
   if ("reviewers" in record || "codex" in record) {
-    return isRecord(record.agy) ? { ...record, agy: { ...DEFAULT_CONFIG2.agy, ...record.agy } } : raw;
+    return isRecord(record.agy) ? { ...record, agy: { ...DEFAULT_CONFIG2.agy, ...record.agy } } : record;
   }
   const { model = null, reasoningEffort = null, ...rest } = record;
   return {
@@ -996,6 +1003,7 @@ var describeConfig = (config) => [
   ] : [],
   ...config.reviewers.includes("agy") && config.agy.allowRules.length > 0 ? [`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${config.agy.allowRules.join(", ")}`] : [],
   `- \u8A2D\u5B9A: \u6700\u5927 ${config.maxRounds} \u30E9\u30A6\u30F3\u30C9 / autoCommit ${config.autoCommit} / \u6253\u3061\u5207\u308A ${config.timeoutMinutes} \u5206`,
+  `- \u8A00\u8A9E: ${LANGUAGE_LABELS[config.language]}\uFF08\u4F9D\u983C\u66F8\u30FB\u6240\u898B\u30FB\u5BFE\u5FDC\u8868\u306E note\u30FB\u4F9D\u983C\u8005\u3078\u306E\u5831\u544A\uFF09`,
   `- lint: ${config.lintCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"} / \u30C6\u30B9\u30C8: ${config.testCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"}`,
   `- \u7BC4\u56F2\u5916\u306E\u8A18\u9332\u5148: ${config.outOfScopeFile}`
 ];
@@ -1310,6 +1318,7 @@ var parsePicklistFlag = (options, value, flag) => {
 };
 var parseReasoningEffort = (value, flag = "--effort") => parsePicklistFlag(REASONING_EFFORTS, value, flag);
 var parseAgyEffort = (value, flag = "--agy-effort") => parsePicklistFlag(AGY_EFFORTS, value, flag);
+var parseLanguage = (value, flag = "--language") => parsePicklistFlag(LANGUAGES, value, flag);
 var parseAgyAllowRules = (value, flag = "--agy-allow-rule") => {
   if (value === undefined)
     return;
@@ -1344,7 +1353,7 @@ var resolveWorkspace = async (cwd = process.cwd()) => {
 var resolveRepoPath = (root, path) => isAbsolute(path) ? path : join3(root, path);
 
 // src/commands/start-run.ts
-var usage = () => `Usage: ${scriptCommand("start-run")} --task "<\u4E00\u8A00>" [--reviewers <codex,agy>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]`;
+var usage = () => `Usage: ${scriptCommand("start-run")} --task "<\u4E00\u8A00>" [--reviewers <codex,agy>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--language <ja|en>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]`;
 var buildInitialState = (input) => ({
   runId: input.runId,
   task: input.task,
@@ -1370,6 +1379,7 @@ var main = async (args) => {
       "--effort",
       "--agy-model",
       "--agy-effort",
+      "--language",
       "--max-rounds",
       "--auto-commit",
       "--timeout-minutes"
@@ -1390,6 +1400,7 @@ var main = async (args) => {
       model: values.get("--agy-model"),
       effort: parseAgyEffort(values.get("--agy-effort"))
     },
+    language: parseLanguage(values.get("--language")),
     maxRounds: parsePositiveInteger(values.get("--max-rounds"), "--max-rounds"),
     autoCommit: parseBooleanValue(values.get("--auto-commit"), "--auto-commit"),
     timeoutMinutes: parsePositiveInteger(values.get("--timeout-minutes"), "--timeout-minutes")
@@ -1428,7 +1439,7 @@ var main = async (args) => {
     lines.push("- \u6CE8\u610F: \u958B\u59CB\u6642\u70B9\u3067\u672A\u30B3\u30DF\u30C3\u30C8\u306E\u5909\u66F4\u304C\u3042\u308A\u307E\u3059\u3002\u3053\u308C\u3089\u3082\u30EC\u30D3\u30E5\u30FC\u3068\u30B3\u30DF\u30C3\u30C8\u306B\u542B\u307E\u308C\u307E\u3059\u3002\u4F9D\u983C\u3068\u7121\u95A2\u4FC2\u306A\u3089\u5148\u306B\u9000\u907F\u3059\u308B\u304B\u4F9D\u983C\u8005\u306B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002", ...status.split(`
 `).map((line) => `    ${line}`));
   }
-  lines.push("- \u6B21\u306E\u5DE5\u7A0B: \u5B9F\u88C5\u3068\u30C6\u30B9\u30C8\u3092\u7D42\u3048\u305F\u3089", `  1. write-review-request \u30B9\u30AD\u30EB\u3092 --out ${runFileDisplayPath(state.runId, roundFileName(1, "request.md"))} \u3067\u5B9F\u884C\u3059\u308B`, `  2. ${scriptCommand("request-review")} --run ${state.runId} \u3092\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u3067\u5B9F\u884C\u3057\u3001\u5B8C\u4E86\u3092\u5F85\u3064`);
+  lines.push("- \u6B21\u306E\u5DE5\u7A0B: \u5B9F\u88C5\u3068\u30C6\u30B9\u30C8\u3092\u7D42\u3048\u305F\u3089", `  1. write-review-request \u30B9\u30AD\u30EB\u3092 --out ${runFileDisplayPath(state.runId, roundFileName(1, "request.md"))} --language ${config.language} \u3067\u5B9F\u884C\u3059\u308B`, `  2. ${scriptCommand("request-review")} --run ${state.runId} \u3092\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u3067\u5B9F\u884C\u3057\u3001\u5B8C\u4E86\u3092\u5F85\u3064`);
   console.log(lines.join(`
 `));
 };

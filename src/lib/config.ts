@@ -31,6 +31,16 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type AgyEffort = (typeof AGY_EFFORTS)[number];
 
+/** 依頼書・所見・対応表の note・依頼者への報告を書く言語（script 自身の出力は日本語のまま） */
+export const LANGUAGES = ['ja', 'en'] as const;
+export type Language = (typeof LANGUAGES)[number];
+
+/** 依頼文や出力に書く言語の名前 */
+export const LANGUAGE_LABELS: Record<Language, string> = {
+	ja: '日本語',
+	en: '英語（English）',
+};
+
 /** conventionFiles が null のとき、リポジトリにあれば規約として読ませるファイル */
 export const DEFAULT_CONVENTION_FILES = [
 	'AGENTS.md',
@@ -139,6 +149,8 @@ export const ReviewLoopConfigSchema = v.object({
 	reviewers: ReviewersSchema,
 	codex: CodexConfigSchema,
 	agy: AgyConfigSchema,
+	/** 依頼書・所見・対応表の note・依頼者への報告を書く言語 */
+	language: v.picklist(LANGUAGES),
 	/** レビューを出す回数の上限。達したら止めて依頼者の判断を仰ぐ */
 	maxRounds: v.pipe(v.number(), v.integer(), v.minValue(1)),
 	/** true なら finish-run が確認を挟まずにコミットする */
@@ -162,6 +174,7 @@ export const DEFAULT_CONFIG: ReviewLoopConfig = {
 	reviewers: ['codex'],
 	codex: { model: null, reasoningEffort: null },
 	agy: { model: null, effort: null, readPaths: [], linkPaths: [], allowRules: [] },
+	language: 'ja',
 	maxRounds: 5,
 	autoCommit: false,
 	timeoutMinutes: 30,
@@ -263,12 +276,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const migrateStoredConfig = (raw: unknown): unknown => {
 	if (!isRecord(raw)) return raw;
-	const record = raw;
+	// language が無かった頃（0.6.1 まで）の Run は、日本語で進める
+	const record: Record<string, unknown> = { language: DEFAULT_CONFIG.language, ...raw };
 	if ('reviewers' in record || 'codex' in record) {
 		// readPaths・linkPaths が無かった頃（0.4.0）と、allowRules が無かった頃（0.5.1 まで）の Run
 		return isRecord(record.agy)
 			? { ...record, agy: { ...DEFAULT_CONFIG.agy, ...record.agy } }
-			: raw;
+			: record;
 	}
 	const { model = null, reasoningEffort = null, ...rest } = record;
 	return {
@@ -347,6 +361,7 @@ export const describeConfig = (config: ReviewLoopConfig): string[] => [
 		? [`- agy に渡す許可ルール: ${config.agy.allowRules.join(', ')}`]
 		: []),
 	`- 設定: 最大 ${config.maxRounds} ラウンド / autoCommit ${config.autoCommit} / 打ち切り ${config.timeoutMinutes} 分`,
+	`- 言語: ${LANGUAGE_LABELS[config.language]}（依頼書・所見・対応表の note・依頼者への報告）`,
 	`- lint: ${config.lintCommand ?? '未設定（規約ファイルに従う）'} / テスト: ${config.testCommand ?? '未設定（規約ファイルに従う）'}`,
 	`- 範囲外の記録先: ${config.outOfScopeFile}`,
 ];

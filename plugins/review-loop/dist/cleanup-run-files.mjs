@@ -853,6 +853,11 @@ var REASONING_EFFORTS = [
   "xhigh"
 ];
 var AGY_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+var LANGUAGES = ["ja", "en"];
+var LANGUAGE_LABELS = {
+  ja: "\u65E5\u672C\u8A9E",
+  en: "\u82F1\u8A9E\uFF08English\uFF09"
+};
 var DEFAULT_CONVENTION_FILES = [
   "AGENTS.md",
   "CLAUDE.md",
@@ -880,6 +885,7 @@ var ReviewLoopConfigSchema = object({
   reviewers: ReviewersSchema,
   codex: CodexConfigSchema,
   agy: AgyConfigSchema,
+  language: picklist(LANGUAGES),
   maxRounds: pipe(number(), integer(), minValue(1)),
   autoCommit: boolean(),
   timeoutMinutes: pipe(number(), integer(), minValue(1)),
@@ -893,6 +899,7 @@ var DEFAULT_CONFIG2 = {
   reviewers: ["codex"],
   codex: { model: null, reasoningEffort: null },
   agy: { model: null, effort: null, readPaths: [], linkPaths: [], allowRules: [] },
+  language: "ja",
   maxRounds: 5,
   autoCommit: false,
   timeoutMinutes: 30,
@@ -954,9 +961,9 @@ var isRecord = (value) => typeof value === "object" && value !== null && !Array.
 var migrateStoredConfig = (raw) => {
   if (!isRecord(raw))
     return raw;
-  const record = raw;
+  const record = { language: DEFAULT_CONFIG2.language, ...raw };
   if ("reviewers" in record || "codex" in record) {
-    return isRecord(record.agy) ? { ...record, agy: { ...DEFAULT_CONFIG2.agy, ...record.agy } } : raw;
+    return isRecord(record.agy) ? { ...record, agy: { ...DEFAULT_CONFIG2.agy, ...record.agy } } : record;
   }
   const { model = null, reasoningEffort = null, ...rest } = record;
   return {
@@ -1004,6 +1011,7 @@ var describeConfig = (config) => [
   ] : [],
   ...config.reviewers.includes("agy") && config.agy.allowRules.length > 0 ? [`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${config.agy.allowRules.join(", ")}`] : [],
   `- \u8A2D\u5B9A: \u6700\u5927 ${config.maxRounds} \u30E9\u30A6\u30F3\u30C9 / autoCommit ${config.autoCommit} / \u6253\u3061\u5207\u308A ${config.timeoutMinutes} \u5206`,
+  `- \u8A00\u8A9E: ${LANGUAGE_LABELS[config.language]}\uFF08\u4F9D\u983C\u66F8\u30FB\u6240\u898B\u30FB\u5BFE\u5FDC\u8868\u306E note\u30FB\u4F9D\u983C\u8005\u3078\u306E\u5831\u544A\uFF09`,
   `- lint: ${config.lintCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"} / \u30C6\u30B9\u30C8: ${config.testCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"}`,
   `- \u7BC4\u56F2\u5916\u306E\u8A18\u9332\u5148: ${config.outOfScopeFile}`
 ];
@@ -1316,6 +1324,7 @@ var parsePicklistFlag = (options, value, flag) => {
 };
 var parseReasoningEffort = (value, flag = "--effort") => parsePicklistFlag(REASONING_EFFORTS, value, flag);
 var parseAgyEffort = (value, flag = "--agy-effort") => parsePicklistFlag(AGY_EFFORTS, value, flag);
+var parseLanguage = (value, flag = "--language") => parsePicklistFlag(LANGUAGES, value, flag);
 var parseAgyAllowRules = (value, flag = "--agy-allow-rule") => {
   if (value === undefined)
     return;
