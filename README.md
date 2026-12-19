@@ -1,42 +1,47 @@
 # review-loop
 
-Claude Code が実装し、Codex CLI と agy（Antigravity CLI。Gemini など）のどちらか、または両方がレビューし、Claude Code が所見を精査して直す、という往復を、対応すべき指摘が無くなるまで自動で続ける Claude Code プラグイン。最後にコミットメッセージを書き、確認を取ってコミットする（設定で自動コミットにもできる）。Stop フックで、ループの途中で Claude がターンを終えないようにする。
+English | [日本語](README.ja.md)
 
-このリポジトリ自体が Claude Code のマーケットプレイスになっている（[openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) と同じ形）。文書・出力はすべて日本語。
+A Claude Code plugin that automates the review cycle: Claude Code implements a change, Codex CLI, agy (Antigravity CLI, which runs Gemini and other models) or both review it, and Claude Code examines the findings and fixes them, repeating until no findings need action. At the end it writes a commit message and commits after asking for your confirmation (it can also be configured to commit automatically). A Stop hook keeps Claude from ending its turn in the middle of the loop.
 
-## 含まれるもの
+This repository is itself a Claude Code marketplace (the same layout as [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc)).
 
-| 種類 | 名前 | 内容 |
+> [!NOTE]
+> The skills, the prompts sent to the reviewers and the plugin's output are all in Japanese. Only this README is also available in English. Strings the plugin prints or expects are quoted here in Japanese with an English gloss.
+
+## What's included
+
+| Type | Name | Description |
 | --- | --- | --- |
-| スキル | `review-loop:review-loop` | ループ全体の手順。`/review-loop:review-loop <依頼>` か「レビューループで〜」で使う |
-| スキル | `review-loop:write-review-request` | 変更の意図・検証状況をまとめたレビュー依頼書を書く。単体でも使える |
-| スキル | `review-loop:perform-code-review` | レビュアー側の手順・観点・重大度。review-loop では本文がレビュアーへのレビュー依頼に埋め込まれる。単体でも使える |
-| スキル | `review-loop:doctor` | 導入の診断（Bun・有効なレビュアーの CLI とログイン・git・設定・権限の allow・lint とテスト・残った Run）と試運転の案内。`/review-loop:doctor` で使う |
-| フック | Stop | Run が途中のままターンを終えようとしたら、次の工程を示して続行させる |
-| script | `dist/*.mjs` | 工程の進行・スナップショット・レビュアーの呼び出し・対応表の検証・コミット。Bun で動く 1 ファイルずつの ESM（依存も同梱） |
+| Skill | `review-loop:review-loop` | The procedure for the whole loop. Use it with `/review-loop:review-loop <request>` or by saying 「レビューループで〜」 ("with the review loop, ...") |
+| Skill | `review-loop:write-review-request` | Writes a review request that summarizes the intent of the change and how it has been verified. Can also be used on its own |
+| Skill | `review-loop:perform-code-review` | The reviewer's procedure, review criteria and severity levels. In review-loop, its body is embedded in the request sent to the reviewers. Can also be used on its own |
+| Skill | `review-loop:doctor` | Diagnoses the installation (Bun, the CLIs and logins of the enabled reviewers, git, configuration, permission allow rules, lint and test commands, leftover Runs) and guides you through a trial run. Use it with `/review-loop:doctor` |
+| Hook | Stop | If Claude tries to end its turn while a Run is in progress, shows the next step and makes it continue |
+| Scripts | `dist/*.mjs` | Step progression, snapshots, calling the reviewers, validating the disposition table, and committing. Each is a single-file ESM script that runs on Bun (dependencies bundled) |
 
-## 前提
+## Requirements
 
-- [Bun](https://bun.sh) 1.3 以上（`bun` が PATH にあること。Stop フックも `bun` で動く）
-- 設定で有効にしたレビュアーの CLI（既定は Codex だけ）
-  - [Codex CLI](https://github.com/openai/codex)（`codex` が PATH にあり、`codex login` 済み）
-  - agy を使うなら [Antigravity CLI](https://antigravity.google/)（`agy` が PATH にあり、端末で `agy` を一度対話で起動してログイン済み）。[agy をレビュアーにする](#agyantigravity-cliをレビュアーにする)も読む
-- git リポジトリの中で使う
+- [Bun](https://bun.sh) 1.3 or later (`bun` must be on your PATH; the Stop hook also runs on `bun`)
+- The CLI of each reviewer enabled in the configuration (only Codex by default)
+  - [Codex CLI](https://github.com/openai/codex) (`codex` on your PATH, already logged in with `codex login`)
+  - To use agy, [Antigravity CLI](https://antigravity.google/) (`agy` on your PATH, already logged in by starting `agy` interactively once in a terminal). Also read [Using agy as a reviewer](#using-agy-antigravity-cli-as-a-reviewer)
+- Use it inside a git repository
 
-Node.js や `node_modules` は利用先には要らない。
+The projects where you use the plugin do not need Node.js or `node_modules`.
 
-## 導入
+## Installation
 
-### 1. マーケットプレイスの追加とインストール
+### 1. Add the marketplace and install
 
-Claude Code の中で:
+Inside Claude Code:
 
 ```text
 /plugin marketplace add naughty-planet/review-loop-plugin
 /plugin install review-loop@review-loop
 ```
 
-端末からなら:
+Or from a terminal:
 
 ```bash
 claude plugin marketplace add naughty-planet/review-loop-plugin
@@ -46,11 +51,11 @@ claude plugin marketplace add naughty-planet/review-loop-plugin
 claude plugin install review-loop@review-loop
 ```
 
-プロジェクトごとに入れたいときは `--scope project`（`.claude/settings.json` に「このプロジェクトで有効」と書かれ、リポジトリで共有される。本体は各自のインストールが要る。[チームの人がクローンしたとき](#チームの人がクローンしたとき)）か `--scope local` を付ける。インストール後は Claude Code を再起動するか `/reload-plugins` を実行する。
+To install per project, add `--scope project` (this records "enabled in this project" in `.claude/settings.json`, which is shared through the repository; each person still has to install the plugin itself, see [When a teammate clones the repository](#when-a-teammate-clones-the-repository)) or `--scope local`. After installing, restart Claude Code or run `/reload-plugins`.
 
-### 2. 権限の allow（各プロジェクト）
+### 2. Permission allow rules (per project)
 
-プラグインからは権限の設定を配れない（プラグインの `settings.json` で効くのは `agent` と `subagentStatusLine` だけ）。スキルの `allowed-tools` で script の実行は許可しているが、それが効くのはスキルを呼んだターンの間だけなので、ループの途中で確認が出ないよう、プロジェクトの `.claude/settings.json`（個人用なら `.claude/settings.local.json`）に次を足す。
+A plugin cannot distribute permission settings (only `agent` and `subagentStatusLine` take effect in a plugin's `settings.json`). The skills' `allowed-tools` permit running the scripts, but only during the turn in which the skill was invoked. To avoid permission prompts in the middle of the loop, add the following to the project's `.claude/settings.json` (or `.claude/settings.local.json` for yourself only).
 
 ```json
 {
@@ -62,17 +67,17 @@ claude plugin install review-loop@review-loop
 }
 ```
 
-script はプラグインのキャッシュ（`~/.claude/plugins/cache/review-loop/review-loop/<バージョン>/dist/`）に置かれる。バージョンが変わってもそのまま効くよう、パスの一部を `*` にしている。テストや lint のコマンドも往復のたびに実行されるので、必要ならそれらも allow に足す。
+The scripts live in the plugin cache (`~/.claude/plugins/cache/review-loop/review-loop/<version>/dist/`). Parts of the path are `*` so that the rule keeps working when the version changes. Test and lint commands also run in every round, so add them to the allow list too if needed.
 
-### 3. `.gitignore`（任意）
+### 3. `.gitignore` (optional)
 
-作業用ファイルは `.tmp/review-loop/<Run ID>/` に置かれ、`.tmp/review-loop/.gitignore`（中身は `*`）が自動で作られるので、そのままでもスナップショットとコミットには入らない。プロジェクトの `.gitignore` で `.tmp/` をまとめて無視しておいてもよい。
+Working files are placed in `.tmp/review-loop/<Run ID>/`, and `.tmp/review-loop/.gitignore` (containing `*`) is created automatically, so they stay out of snapshots and commits without any setup. You may also ignore `.tmp/` as a whole in the project's `.gitignore`.
 
-`.claude/settings.local.json` を git で管理していないなら、それも `.gitignore` に入れておく（入っていないと、未追跡のファイルとしてレビューとコミットの対象になる）。
+If you do not track `.claude/settings.local.json` in git, add it to `.gitignore` as well (otherwise it is included in reviews and commits as an untracked file).
 
-### 4. 設定ファイル（任意）
+### 4. Configuration file (optional)
 
-プラグイン本体はキャッシュに置かれて書き換えられないので、プロジェクトごとの値はリポジトリの `.claude/review-loop.json` に置く。項目はすべて任意で、知らない項目はエラーになる。
+The plugin itself lives in the cache and cannot be edited, so per-project values go in `.claude/review-loop.json` in the repository. Every key is optional, and unknown keys are an error.
 
 ```json
 {
@@ -96,46 +101,46 @@ script はプラグインのキャッシュ（`~/.claude/plugins/cache/review-lo
 }
 ```
 
-| 項目 | 既定値 | 意味 |
+| Key | Default | Meaning |
 | --- | --- | --- |
-| `reviewers` | `["codex"]` | レビュアー。`["codex"]`（Codex だけ）/ `["agy"]`（agy だけ）/ `["codex", "agy"]`（両方。並列に動かし、所見を 1 つの一覧にまとめる） |
-| `codex.model` | `null` | Codex のモデル。`null` は `~/.codex/config.toml` の既定 |
-| `codex.reasoningEffort` | `null` | `none` / `minimal` / `low` / `medium` / `high` / `xhigh`。`null` は Codex の既定 |
-| `agy.model` | `null` | agy のモデル（`agy models` で出る ID。例 `gemini-4-neon-high`）。`null` は agy の設定の既定 |
-| `agy.effort` | `null` | `low` / `medium` / `high` / `xhigh` / `max`。`null` は agy の既定 |
-| `agy.readPaths` | `[]` | agy のサンドボックスの中のコマンドに読み取り専用で見せる場所（mise などで入れたツールチェーン）。絶対パスか `~/` で始まるパス（`~` は各自のホームになるので、チームで共有できる）。[テストを流させる](#agy-にテストを流させる)を参照 |
-| `agy.linkPaths` | `[]` | agy のレビュー用のコピーの中に、元のリポジトリの同じ場所から複製する場所（`node_modules` など .gitignore で無視された依存）。リポジトリルートからの相対パス。複製はコピーの中で書けて、元には届かない（名前はリンクで置いていた 0.6.0 までのまま） |
-| `agy.allowRules` | `[]` | agy へレビューの回だけ渡す MCP の許可ルール。`mcp(サーバー/ツール)` か `mcp(サーバー/*)` の形（`mcp(*)` と、`command(...)` など mcp 以外のルールはエラーになる）。利用者の agy の設定は変えない。[MCP のツールを使わせる](#agy-に-mcp-のツールを使わせる)を参照 |
-| `maxRounds` | `5` | レビューを出す回数の上限。達したら止めて判断を仰ぐ |
-| `autoCommit` | `false` | `true` なら確認を挟まずにコミットする |
-| `timeoutMinutes` | `30` | 1 回のレビューの打ち切り時間（レビュアーごと） |
-| `conventionFiles` | `null` | 実装側とレビュアーが従う規約ファイル。`null` は `AGENTS.md`・`CLAUDE.md`・`.claude/CLAUDE.md` のうち、あるもの |
-| `outOfScopeFile` | `"docs/out-of-scope-todo.md"` | 範囲外の問題の記録先。無ければ最初の記録のときに雛形から作られる |
-| `lintCommand` / `testCommand` | `null` | 実装と修正のあとに通すコマンド。`null` は規約ファイルの決まりに従う。レビュアーへの依頼文にも載る |
-| `checkPushAfterCommit` | `false` | `true` ならコミット後に upstream が HEAD と一致するか（post-commit フックなどで push されたか）を報告する |
+| `reviewers` | `["codex"]` | The reviewers. `["codex"]` (Codex only) / `["agy"]` (agy only) / `["codex", "agy"]` (both, run in parallel with their findings merged into one list) |
+| `codex.model` | `null` | Codex model. `null` uses the default in `~/.codex/config.toml` |
+| `codex.reasoningEffort` | `null` | `none` / `minimal` / `low` / `medium` / `high` / `xhigh`. `null` uses Codex's default |
+| `agy.model` | `null` | agy model (an ID listed by `agy models`, e.g. `gemini-4-neon-high`). `null` uses the default in agy's settings |
+| `agy.effort` | `null` | `low` / `medium` / `high` / `xhigh` / `max`. `null` uses agy's default |
+| `agy.readPaths` | `[]` | Locations exposed read-only to commands inside agy's sandbox (toolchains installed with mise and the like). Absolute paths or paths starting with `~/` (`~` expands to each person's home, so the setting can be shared in a team). See [Letting agy run tests](#agy-run-tests) |
+| `agy.linkPaths` | `[]` | Locations to duplicate from the original repository to the same place in agy's review copy (dependencies ignored by .gitignore, such as `node_modules`). Paths relative to the repository root. The duplicates are writable inside the copy and writes never reach the originals (the name dates from versions up to 0.6.0, which used links) |
+| `agy.allowRules` | `[]` | MCP permission rules passed to agy for the review run only. Written as `mcp(server/tool)` or `mcp(server/*)` (`mcp(*)` and non-MCP rules such as `command(...)` are errors). Your own agy settings are not changed. See [Letting agy use MCP tools](#agy-mcp-tools) |
+| `maxRounds` | `5` | Maximum number of review rounds. When reached, the loop stops and asks you to decide |
+| `autoCommit` | `false` | If `true`, commits without asking for confirmation |
+| `timeoutMinutes` | `30` | Time limit for one review (per reviewer) |
+| `conventionFiles` | `null` | Convention files that both the implementer and the reviewers follow. `null` uses whichever of `AGENTS.md`, `CLAUDE.md` and `.claude/CLAUDE.md` exist |
+| `outOfScopeFile` | `"docs/out-of-scope-todo.md"` | Where out-of-scope problems are recorded. If missing, it is created from a template when the first one is recorded |
+| `lintCommand` / `testCommand` | `null` | Commands that must pass after implementing and after fixing. `null` follows the rules in the convention files. Also included in the request sent to the reviewers |
+| `checkPushAfterCommit` | `false` | If `true`, reports after the commit whether upstream matches HEAD (that is, whether something such as a post-commit hook pushed it) |
 
-トップレベルの `model` / `reasoningEffort` は、レビュアーが Codex だけだった頃の書き方で、`codex.model` / `codex.reasoningEffort` と同じ意味になる（両方に書くとエラー）。
+Top-level `model` / `reasoningEffort` are the notation from when Codex was the only reviewer, and mean the same as `codex.model` / `codex.reasoningEffort` (setting both is an error).
 
-`reviewers`・Codex のモデルと effort（`--model` / `--effort`）・agy のモデルと effort（`--agy-model` / `--agy-effort`）・`maxRounds`・`autoCommit`・`timeoutMinutes` は、依頼文の `--reviewers codex,agy` などで Run ごとに上書きできる。設定は Run の開始時に読み、状態ファイルに保存するので、途中で設定ファイルを書き換えても進行中の Run には効かない（agy が MCP の拒否で止まった Run には、`request-review` の `--agy-allow-rule` でルールを足せる。[MCP のツールを使わせる](#agy-に-mcp-のツールを使わせる)）。
+`reviewers`, the Codex model and effort (`--model` / `--effort`), the agy model and effort (`--agy-model` / `--agy-effort`), `maxRounds`, `autoCommit` and `timeoutMinutes` can be overridden per Run by putting options such as `--reviewers codex,agy` in the request. The configuration is read when a Run starts and saved in its state file, so editing the configuration file does not affect a Run in progress (for a Run that stopped because agy was denied an MCP tool, you can add rules with `--agy-allow-rule` on `request-review`; see [Letting agy use MCP tools](#agy-mcp-tools)).
 
-範囲外の記録先は、1 件 1 行の Markdown の表で、`| OOS-<連番> |` で始まる行の「発見元」の欄に `review-loop <Run ID> <所見 ID>` を書く形（雛形に記入の決まりがある）。この形の行があれば、既存のファイルもそのまま使える。
+The out-of-scope file is a Markdown table with one item per line: each row starts with `| OOS-<number> |` and has `review-loop <Run ID> <finding ID>` in its 「発見元」 ("found by") column (the template contains the rules for filling it in). An existing file can be used as is if it has rows in this format.
 
-### 5. 診断と試運転
+### 5. Diagnosis and trial run
 
 ```text
 /review-loop:doctor
 ```
 
-Bun のバージョン・有効なレビュアーの CLI とログイン（agy は利用枠の残りも）・git（HEAD があるか）・設定ファイル・権限の allow・lint とテストのコマンド・残った Run を確かめ、`[OK]` / `[注意]` / `[NG]` で一覧にする（レビュアーにレビューは出さない）。`--run-commands` を付けると `lintCommand`・`testCommand` を実際に実行して確かめる。script を直接 `bun <dist の場所>/doctor.mjs` で実行してもよく、NG があれば終了コード 1。
+Checks the Bun version, the CLIs and logins of the enabled reviewers (and the remaining quota for agy), git (whether HEAD exists), the configuration file, the permission allow rules, the lint and test commands, and leftover Runs, then lists the results as `[OK]` / `[注意]` (warning) / `[NG]` (failure). It does not request a review from the reviewers. With `--run-commands`, it actually runs `lintCommand` and `testCommand` to check them. You can also run the script directly with `bun <path to dist>/doctor.mjs`; it exits with code 1 if there is any NG.
 
-Stop フックが効くか、ループの途中で権限の確認が出ないかは、Claude Code の中で回さないと確かめられない。NG が無ければ、doctor スキルが使い捨てのリポジトリでの試運転（`--effort low --max-rounds 2`）を案内する。
+Whether the Stop hook works, and whether permission prompts appear in the middle of the loop, can only be checked by running the loop inside Claude Code. If there is no NG, the doctor skill guides you through a trial run in a throwaway repository (`--effort low --max-rounds 2`).
 
-### チームの人がクローンしたとき
+### When a teammate clones the repository
 
-`--scope project` で入れたリポジトリには、`.claude/settings.json` の `enabledPlugins`（`"review-loop@review-loop": true`）と、手順 2〜4 の allow・`.gitignore`・`.claude/review-loop.json` が入っている。ただしプラグイン本体は入っておらず、クローンしただけでは使えない（有効の設定はあるが、本体が各自の `~/.claude/plugins/cache/` に無い）。クローンした人がやるのは次の 3 つだけ。
+A repository where the plugin was installed with `--scope project` contains `enabledPlugins` (`"review-loop@review-loop": true`) in `.claude/settings.json`, plus the allow rules, `.gitignore` and `.claude/review-loop.json` from steps 2-4. It does not contain the plugin itself, so cloning alone is not enough to use it (the plugin is enabled in the settings but missing from that person's `~/.claude/plugins/cache/`). Someone who clones the repository only has to do these three things.
 
-1. 「前提」の Bun と、設定で有効なレビュアーの CLI（Codex CLI・agy）を入れてログインする
-2. マーケットプレイスを追加し（各自のユーザー設定に入る）、そのリポジトリのディレクトリで project スコープでインストールする
+1. Install Bun and the CLIs of the reviewers enabled in the configuration (Codex CLI, agy) listed under [Requirements](#requirements), and log in
+2. Add the marketplace (it goes into their own user settings), then install with project scope in that repository's directory
 
    ```bash
    claude plugin marketplace add naughty-planet/review-loop-plugin
@@ -145,99 +150,99 @@ Stop フックが効くか、ループの途中で権限の確認が出ないか
    claude plugin install review-loop@review-loop --scope project
    ```
 
-   Claude Code v2.1.292 以上なら、`claude plugin install review-loop --marketplace naughty-planet/review-loop-plugin --scope project` の 1 つで両方を済ませられる。
-3. Claude Code を再起動し、`/review-loop:doctor` で確かめる
+   With Claude Code v2.1.292 or later, the single command `claude plugin install review-loop --marketplace naughty-planet/review-loop-plugin --scope project` does both.
+3. Restart Claude Code and check with `/review-loop:doctor`
 
-手順 2〜4 の設定はリポジトリから届くので、やり直さなくてよい。リポジトリを最初に信頼する（ワークスペースの信頼ダイアログに答える）までは、プロジェクトの設定にあるプラグインは読み込まれない。
+The settings from steps 2-4 come with the repository, so there is no need to redo them. Plugins in the project settings are not loaded until you first trust the repository (by answering the workspace trust dialog).
 
-### 更新
+### Updating
 
-新しいバージョンが出たら、端末で次の 2 つを実行する（Claude Code の中の `/plugin` は引数を付けても設定画面が開くだけ）。まずマーケットプレイスの写しを最新にする。これはどのディレクトリで実行しても同じ。
+When a new version is released, run the following two commands in a terminal (`/plugin` inside Claude Code only opens the settings screen, even with arguments). First, bring the local copy of the marketplace up to date. This works the same from any directory.
 
 ```bash
 claude plugin marketplace update review-loop
 ```
 
-次にプラグインを入れ替える。`--scope` は入れたときと同じにし、`project` / `local` で入れたなら、入れたプロジェクトのディレクトリで実行する（既定は `user`）。
+Next, replace the plugin. Use the same `--scope` as when you installed it; if you installed with `project` / `local`, run this in the directory of the project where you installed it (the default is `user`).
 
 ```bash
 claude plugin update review-loop@review-loop --scope project
 ```
 
-実行したら Claude Code を再起動する。どのスコープで・どのプロジェクトに入れたかは `claude plugin list`（プロジェクトのパスまで見るなら `~/.claude/plugins/installed_plugins.json`）で分かる。設定画面から更新する場合も、マーケットプレイス → プラグインの順に更新する。
+Then restart Claude Code. `claude plugin list` shows the scope of each installation (see `~/.claude/plugins/installed_plugins.json` for the project paths as well). When updating from the settings screen, also update the marketplace first and then the plugin.
 
-プラグイン本体はスコープに関係なく `~/.claude/plugins/cache/review-loop/review-loop/<バージョン>/` に置かれ、スコープで変わるのはどこで有効になるかだけ。更新のあとは `/review-loop:doctor` で動くかを確かめる。
+The plugin itself is always placed in `~/.claude/plugins/cache/review-loop/review-loop/<version>/` regardless of scope; the scope only determines where it is enabled. After updating, check that it works with `/review-loop:doctor`.
 
-## 使い方
+## Usage
 
 ```text
-/review-loop:review-loop calc.js に割り算の関数を足して。0 で割ったら RangeError
+/review-loop:review-loop Add a division function to calc.js. Throw a RangeError when dividing by 0
 ```
 
-「レビューループで〜を実装して」のように頼んでもよい。流れは次のとおり。
+You can also ask in words, such as 「レビューループで〜を実装して」 ("implement ... with the review loop"). The flow is as follows.
 
-1. `start-run` が Run を始める（`.tmp/review-loop/<Run ID>/state.json`）
-2. Claude が実装し、テストと lint を通す
-3. `write-review-request` で依頼書を書く（1 回目だけ）
-4. `request-review` が作業ツリーをスナップショットし、設定のレビュアーにレビューさせる（Codex は `codex exec -s read-only`、agy は使い捨てのクローンで `agy -p`。両方なら並列）。2 回目以降は前回のスナップショットからの差分と前回の対応表を渡す。1 人でも失敗したら止まり、再実行では失敗したレビュアーだけが動く
-5. Claude が所見を現物で確かめ、対応（addressed）・却下（rejected）・範囲外（out_of_scope）の対応表を書く。`record-dispositions` が検証する
-6. addressed があれば直して 4 へ戻る。無ければ 7 へ
-7. コミットメッセージを書き、`finish-run` がレビュー済みの内容と作業ツリーが同じことを確かめて確認待ちにする。承認後にコミットする
+1. `start-run` starts a Run (`.tmp/review-loop/<Run ID>/state.json`)
+2. Claude implements the change and gets the tests and lint to pass
+3. `write-review-request` writes the review request (first round only)
+4. `request-review` takes a snapshot of the working tree and has the configured reviewers review it (Codex with `codex exec -s read-only`, agy with `agy -p` in a throwaway clone; in parallel if both). From the second round on, it passes the diff from the previous snapshot and the previous disposition table. If any reviewer fails, the loop stops, and a rerun runs only the reviewers that failed
+5. Claude checks each finding against the actual code and writes a disposition table marking it as addressed, rejected or out of scope (`addressed` / `rejected` / `out_of_scope`). `record-dispositions` validates it
+6. If any finding is addressed, Claude fixes it and returns to step 4. Otherwise it goes on to step 7
+7. Claude writes a commit message, and `finish-run` verifies that the working tree is identical to what was reviewed and then waits for confirmation. It commits after you approve
 
-詳しい手順は [skills/review-loop/SKILL.md](plugins/review-loop/skills/review-loop/SKILL.md)。
+For the detailed procedure, see [skills/review-loop/SKILL.md](plugins/review-loop/skills/review-loop/SKILL.md) (in Japanese).
 
-## agy（Antigravity CLI）をレビュアーにする
+## Using agy (Antigravity CLI) as a reviewer
 
-`.claude/review-loop.json` の `reviewers` に `"agy"` を入れると、Antigravity CLI（`agy`）にもレビューさせる。
+Add `"agy"` to `reviewers` in `.claude/review-loop.json` to have Antigravity CLI (`agy`) review as well.
 
-- **規約**（2026-12-03 時点）: 改造していない `agy` をヘッドレス（`agy -p`）で別のハーネスから呼ぶことは、Antigravity の規約と FAQ が認めている（[FAQ](https://antigravity.google/docs/faq/)・[Additional Terms](https://antigravity.google/terms)）。このプラグインは `agy` を子プロセスとして起動するだけで、認証情報（OAuth トークンなど）には触れない。1 人分の利用枠をチームで共有するような使い方は規約で禁じられているので、各自のアカウントでログインする。
-- **送ったコードの扱い**: 規約の第 5 条で、送った内容（レビュー対象のコード）は Google の研究・改善に使われ、人が目を通すこともあるとされている。社外秘のリポジトリで使う前に、Antigravity の設定で使われないようにする（オプトアウト）か、使ってよいかを確かめる。
-- **利用枠**: レビューのたびに利用枠を消費する。`/review-loop:doctor` が `agy usage` で残りを確かめ、少なければ注意を出す。枠が切れたなどで agy が失敗し続けるときは、依頼者の判断でそのラウンドだけ `--skip-reviewer agy` で Codex だけで進められる。
-- **読み取り専用の代わり**: agy には Codex の `-s read-only` に当たるモードが無い（plan モードは計画の前置きだけを返して止まる）。そこで、一時ディレクトリに `git clone --shared --no-checkout` で独立したコピーを作り（オブジェクトは元のリポジトリを読むだけ。remote は消し、git フックは動かさない）、HEAD を元と同じコミットにしてレビュー対象のスナップショットを展開し、その中で `agy --sandbox` を動かす。agy がファイルを書き換えたり `git branch`・`git stash`・`git config` を実行したりしても、変わるのはコピーだけで、終わったらコピーごと消す（`git worktree` は `.git` を共有するので、これらが元のリポジトリに届いてしまう。2026-12-03 に実測）。レビューの前後で作業ツリーが変わっていないことも確かめる。`.gitignore` で無視されたファイル（`node_modules` など）はコピーに無い（`agy.linkPaths` で複製を置ける。次の項目）。`request-review` が途中で強制終了されると、一時ディレクトリ（`$TMPDIR/review-loop-copy-*`）が残ることがある（消してよい）。
-- <a id="agy-にテストを流させる"></a>**テストを流させる**: agy のサンドボックス（macOS は `sandbox-exec`）は、許可していない場所を隠す。そのままだと、ホームの下（mise・asdf・nvm など）に入れた `node` や `bun` は `operation not permitted` で起動できず、コピーには依存（`node_modules`）も無く、ネットワークも使えないので入れられない。テストは Codex 頼みになる。agy にもテストを流させるには、`agy.readPaths` にツールチェーンの場所、`agy.linkPaths` に依存の場所を書く。
-  - 言語ごとの例（ツールの置き場所は各自の環境で `which` と `realpath` で確かめる）。
+- **Terms of service** (as of 2026-12-03): Antigravity's terms and FAQ allow calling an unmodified `agy` headlessly (`agy -p`) from another harness ([FAQ](https://antigravity.google/docs/faq/), [Additional Terms](https://antigravity.google/terms)). This plugin only starts `agy` as a child process and does not touch credentials (OAuth tokens and the like). The terms prohibit uses such as sharing one person's quota across a team, so each person should log in with their own account.
+- **How the code you send is handled**: Section 5 of the terms says that submitted content (the code under review) is used for Google's research and improvement and may be read by humans. Before using it on a confidential repository, either opt out in Antigravity's settings or confirm that this use is acceptable.
+- **Quota**: Every review consumes quota. `/review-loop:doctor` checks the remainder with `agy usage` and warns if it is low. If agy keeps failing, for example because the quota has run out, the person who made the request can decide to proceed with Codex alone for that round using `--skip-reviewer agy`.
+- **A substitute for read-only mode**: agy has no equivalent of Codex's `-s read-only` (plan mode returns only a preamble to a plan and stops). Instead, the plugin makes an independent copy in a temporary directory with `git clone --shared --no-checkout` (objects are only read from the original repository; the remote is removed and git hooks do not run), points HEAD at the same commit as the original, checks out the snapshot under review, and runs `agy --sandbox` inside it. If agy modifies files or runs `git branch`, `git stash` or `git config`, only the copy changes, and the whole copy is deleted afterwards (`git worktree` shares `.git`, so these would reach the original repository; measured on 2026-12-03). The plugin also verifies that the working tree is unchanged before and after the review. Files ignored by `.gitignore` (such as `node_modules`) are not in the copy (`agy.linkPaths` can place duplicates there; see the next item). If `request-review` is killed partway through, its temporary directory (`$TMPDIR/review-loop-copy-*`) may be left behind (it is safe to delete).
+- <a id="agy-run-tests"></a>**Letting agy run tests**: agy's sandbox (`sandbox-exec` on macOS) hides locations that are not permitted. By default, a `node` or `bun` installed under your home directory (with mise, asdf, nvm, etc.) cannot start and fails with `operation not permitted`; the copy has no dependencies (`node_modules`) either, and they cannot be installed because there is no network access. Testing is then left to Codex. To let agy run tests too, put the locations of your toolchain in `agy.readPaths` and the locations of your dependencies in `agy.linkPaths`.
+  - Examples by language (check where the tools are in your own environment with `which` and `realpath`).
 
-    | プロジェクト | `readPaths` | `linkPaths` | 通るもの・通らないもの |
+    | Project | `readPaths` | `linkPaths` | What works and what doesn't |
     | --- | --- | --- | --- |
-    | Bun / Node（mise） | `["~/.local/share/mise", "~/.local/bin"]` | `["node_modules"]` | 通る（2026-12-03 に、`bun test` と `tsc --incremental` を確認）。モノレポで下の階層にも `node_modules` があれば `"packages/app/node_modules"` のように 1 つずつ書く |
-    | Bun / Node（nvm・Homebrew） | `["~/.nvm"]` / `["/opt/homebrew"]` | `["node_modules"]` | 同上 |
-    | Rust（rustup） | `["~/.cargo", "~/.rustup"]` | なし | 依存クレートの無いものは通る（2026-12-03 に確認。`target/` はコピーの中に作られ、毎回ゼロからビルドする）。依存クレートがあると、cargo が `~/.cargo` の中のロックに書き込もうとして落ちるおそれがある（未確認）。大きいプロジェクトは `timeoutMinutes` に引っかかりやすい。`target/` を `linkPaths` に書くと複製されて書けるので、前回のビルドを使える見込み（未確認） |
-    | Python（uv・venv） | `["~/.local/share/uv"]`（uv が入れた Python） | `[".venv"]` | 未確認。`.venv` の中の Python が指す実体（`realpath .venv/bin/python`）も `readPaths` に要る。`__pycache__` や `.pytest_cache` はコピーの中に作られる |
-    | PHP / Laravel（Homebrew） | `["/opt/homebrew"]` | `["vendor"]` | 未確認。`.env` はサンドボックスが既定で読めなくしているので、`APP_KEY` などを `phpunit.xml` に持たないテストは落ちる。MySQL・Redis などにつなぐテストはネットワークが使えないので落ちる（SQLite のインメモリなら通る見込み） |
-    | Go | `["~/.local/share/mise"]` など Go の場所、`["~/go/pkg/mod"]` | なし | 未確認。ビルドキャッシュ（`~/Library/Caches/go-build`）に書けないと落ちるおそれがある |
+    | Bun / Node (mise) | `["~/.local/share/mise", "~/.local/bin"]` | `["node_modules"]` | Works (`bun test` and `tsc --incremental` confirmed on 2026-12-03). In a monorepo with `node_modules` at lower levels too, list each one, such as `"packages/app/node_modules"` |
+    | Bun / Node (nvm, Homebrew) | `["~/.nvm"]` / `["/opt/homebrew"]` | `["node_modules"]` | Same as above |
+    | Rust (rustup) | `["~/.cargo", "~/.rustup"]` | None | Works for projects without dependency crates (confirmed on 2026-12-03; `target/` is created inside the copy, and every run builds from scratch). With dependency crates, cargo may fail when it tries to write to a lock inside `~/.cargo` (unverified). Large projects are likely to hit `timeoutMinutes`. If you list `target/` in `linkPaths`, it is duplicated and writable, so the previous build should be usable (unverified) |
+    | Python (uv, venv) | `["~/.local/share/uv"]` (Python installed by uv) | `[".venv"]` | Unverified. The actual binary that the Python in `.venv` points to (`realpath .venv/bin/python`) must also be in `readPaths`. `__pycache__` and `.pytest_cache` are created inside the copy |
+    | PHP / Laravel (Homebrew) | `["/opt/homebrew"]` | `["vendor"]` | Unverified. The sandbox makes `.env` unreadable by default, so tests fail unless values such as `APP_KEY` are in `phpunit.xml`. Tests that connect to MySQL, Redis, etc. fail because there is no network access (in-memory SQLite should work) |
+    | Go | The location of Go, such as `["~/.local/share/mise"]`, and `["~/go/pkg/mod"]` | None | Unverified. May fail if it cannot write to the build cache (`~/Library/Caches/go-build`) |
 
-  - どの言語でも、データベースや Docker など外のサービス、`.env` などの秘密の値、書き込みが要るキャッシュを使うテストは agy では通らない。そうしたテストの確認は Codex に任せる（Codex は利用者の環境で読み取り専用で動くので、依存も揃っている）。
-  - レビューのたびに、`readPaths` と `linkPaths` の元の場所を許可する `read_file(...)` のルールを書いた設定を、`agy --settings` でその回だけ渡す。利用者自身の agy の許可ルール（`~/.gemini/antigravity-cli/settings.json` の `permissions`。deny を含む）は引き継ぐ。ルールはリンクをたどった先の実体のパスで書くので、`~/.local/bin` の中のコマンドが別の場所へのリンクなら、その場所も `readPaths` に足す。
-  - `linkPaths` の場所（`node_modules` など）は、レビューのたびにコピーの中へ複製する（macOS は `cp -c -R` で APFS の複製、Linux は `cp -R --reflink=auto` で btrfs・XFS などの複製。どちらも容量をほとんど食わない。Linux で複製できないファイルシステム（ext4 など）では普通のコピーになる。macOS で `cp -c` が失敗したときと、ほかの OS では、Node の `fs.cp` でコピーし、macOS の場合はログに書く）。中のシンボリックリンクはそのまま写す。複製はコピーの中で書けるので、tsc のキャッシュ（`node_modules/.cache/tsc`）やパッケージの中への書き込みも通り、元には届かない。中の絶対パスのリンクが元の場所を指していても読めるよう、元の場所の読み取りも許可する。無い場所は飛ばしてログに書く（チームの人によってツールの置き場所が違っても止まらない）。`/review-loop:doctor` が無い場所を挙げる。
-  - 0.6.0 までは複製でなくリンクで置いていた。そのため、依存先を持つパッケージ（`node-html-parser` → `he` など）の読み込みが `Cannot find package` で落ちていた。Bun や Node がリンク先の実体（元のリポジトリの中）から親のフォルダーをさかのぼって依存を探し、サンドボックスが元のリポジトリを隠すためである（2026-12-10 に agy 1.5.28 で実測。元のリポジトリが `/tmp` の下なら読めてしまうので起きない）。
-  - 複製にかかる時間の目安（APFS）: 44,506 ファイル・439MB の `node_modules` で、複製 4.5 秒、後片付けの削除 1.4 秒。agy の 1 回ごとにかかる。
-  - 許可した場所は agy（Gemini）から読めるので、中身が Google に送られることがある。ツールチェーンと依存だけにして、`~` や `~/.config` のように認証情報を含む場所は許可しない。
-  - 設定に関わらず、コピーが読む元のリポジトリの `.git/objects`（worktree なら共有の `.git/objects`）は読み取りを許可する。これが無いと、依頼文の `git diff HEAD <ツリー>` や `git status` が `fatal: bad object HEAD` で落ちる。そのため agy はコミット履歴の中身も読める（過去のコミットに秘密の値が入っていれば、それも読める）。
-  - `bunx` は一時ディレクトリに書けず失敗することがある（`unable to write files to tempdir: EPERM`）。`./node_modules/.bin/tsc` のように直接呼べば通る。
-  - 2026-12-03 に、このリポジトリの `bun test`・`tsc --incremental`・`git diff`・`git status` が agy の中で通ることを確かめた。
-- <a id="agy-に-mcp-のツールを使わせる"></a>**MCP のツールを使わせる**: ヘッドレスの agy（`agy -p`）は確認のダイアログを出せない。許可の無い MCP のツールを呼ぶと自動で拒否し、その場でレビューを打ち切る（終了コード 0・空の応答。2026-12-05 に agy 1.5.24 で実測）。依頼書が「DB の実測」を根拠に挙げていて、agy が MCP で裏取りしようとしたときなどに起きる。依頼書が同じなら、再実行しても同じ所で止まる。レビューで使わせてよいツールを `agy.allowRules` に書くと、レビューの回だけ許可される。
+  - In any language, tests that use external services such as databases or Docker, secrets such as those in `.env`, or caches that need writing do not work in agy. Leave checking those tests to Codex (Codex runs read-only in your own environment, so the dependencies are in place).
+  - For each review, the plugin passes agy a settings file through `agy --settings`, for that run only, with `read_file(...)` rules that permit the `readPaths` and the original locations of the `linkPaths`. Your own agy permission rules (`permissions` in `~/.gemini/antigravity-cli/settings.json`, including deny) are carried over. Rules are written with the real path after following links, so if a command in `~/.local/bin` is a link to somewhere else, add that location to `readPaths` too.
+  - The `linkPaths` locations (such as `node_modules`) are duplicated into the copy for every review (an APFS clone with `cp -c -R` on macOS; `cp -R --reflink=auto` on Linux, which clones on btrfs, XFS, etc.; both use almost no disk space. On Linux file systems that cannot clone, such as ext4, it becomes an ordinary copy. If `cp -c` fails on macOS, and on other operating systems, the plugin copies with Node's `fs.cp`, and on macOS notes this in the log). Symbolic links inside are copied as they are. The duplicates are writable inside the copy, so the tsc cache (`node_modules/.cache/tsc`) and writes into packages also work, and they never reach the originals. Reading the original locations is also permitted so that absolute links inside that point to them can be read. Missing locations are skipped and noted in the log (so the review does not stop when teammates keep their tools in different places). `/review-loop:doctor` lists the missing locations.
+  - Versions up to 0.6.0 placed links instead of duplicates. As a result, loading packages that have dependencies of their own (`node-html-parser` → `he`, for example) failed with `Cannot find package`. This is because Bun and Node look for dependencies by walking up the parent folders from the link's real target (inside the original repository), which the sandbox hides (measured on 2026-12-10 with agy 1.5.28; it does not happen if the original repository is under `/tmp`, which is readable).
+  - Approximate duplication time (APFS): for a `node_modules` with 44,506 files and 439 MB, 4.5 seconds to duplicate and 1.4 seconds to delete afterwards. This is incurred on every agy run.
+  - agy (Gemini) can read the permitted locations, so their contents may be sent to Google. Limit them to toolchains and dependencies, and do not permit locations that contain credentials, such as `~` or `~/.config`.
+  - Regardless of the configuration, reading the original repository's `.git/objects`, which the copy reads from, is permitted (for a worktree, the shared `.git/objects`). Without this, the `git diff HEAD <tree>` in the request and `git status` fail with `fatal: bad object HEAD`. This means agy can also read the contents of the commit history (including any secrets in past commits).
+  - `bunx` may fail because it cannot write to the temporary directory (`unable to write files to tempdir: EPERM`). Calling the binary directly, as in `./node_modules/.bin/tsc`, works.
+  - On 2026-12-03, this repository's `bun test`, `tsc --incremental`, `git diff` and `git status` were confirmed to work inside agy.
+- <a id="agy-mcp-tools"></a>**Letting agy use MCP tools**: Headless agy (`agy -p`) cannot show a confirmation dialog. If it calls an MCP tool that is not permitted, the call is denied automatically and the review is cut off on the spot (exit code 0 and an empty response; measured on 2026-12-05 with agy 1.5.24). This happens, for example, when the review request cites measurements from a database as evidence and agy tries to verify them through MCP. With the same review request, a rerun stops at the same place. Tools listed in `agy.allowRules` are permitted for the review run only.
 
   ```json
   { "agy": { "allowRules": ["mcp(supabase/execute_sql)", "mcp(j-quants-doc-mcp/*)"] } }
   ```
 
-  - 書式は agy の許可ルール（[Agent permissions](https://antigravity.google/docs/permissions)）のうち、ツール単位の `mcp(サーバー/ツール)` とサーバー単位の `mcp(サーバー/*)`。サーバーの名前は、agy の MCP の設定（各自の `~/.gemini/config/mcp_config.json` か、リポジトリの `.agents/mcp_config.json`）の `mcpServers` のキー。名前が違うルールは、どのツールにも当たらないだけでエラーにならない。
-  - 全サーバーを通す `mcp(*)` と、`command(...)`・`read_url(...)`・`write_file(...)` など mcp 以外のルールは、設定の検証で拒否する。agy では、`command` の許可はサンドボックスの外での実行にも効き、`read_url` はサンドボックスの通信の許可に入り、`write_file` はコピーの外へ書ける。どれも、使い捨てのコピーとサンドボックスで作った読み取り専用の代わりを破れる。MCP のサーバーも、サンドボックスとコピーの外で動く（サンドボックスの中は通信できないが、MCP のツールは DB などに届く）。許可したツールにできることは、そのままレビュアーにできることになる。
-  - このルールはレビューの回だけに効く（`read_file(...)` のルールと同じ設定に足して、`agy --settings` でその回だけ渡す）。利用者の agy の設定（`~/.gemini/antigravity-cli/settings.json`）は書き換えないので、ほかのプロジェクトや対話の agy には効かない。
-  - 利用者の agy の設定の `deny`・`ask` は引き継ぐ。agy は Deny > Ask > Allow の順で決めるので、利用者の `deny`・`ask` が勝つ。`ask` に重なるツールは、ヘッドレスでは確認を出せずに拒否され、レビューが打ち切られる。`deny` に重なるツールは使えないが、レビューは打ち切られずに続く（どちらも 2026-12-05 に agy 1.5.24 で実測）。`/review-loop:doctor` が、`agy.allowRules` に重なる `deny`・`ask` を挙げる。
-  - 許可した MCP のツールの結果は agy（Gemini）に渡るので、中身が Google に送られる。本番のデータや個人情報を返すツールは許可しない。
-  - サーバー単位の許可（`mcp(サーバー/*)`）は、そのサーバーの書き込み系のツールも通す。ツール単位で書いても、`execute_sql` のように何でも実行できるツールは書き込める。読み取り専用の接続（読み取り専用のロールや、ローカルの開発用の DB）につないだサーバーだけを許可するか、読み取りだけのツールをツール単位で書く。
-  - 未対応の版（0.5.1 以前）は、`agy` の知らないキーを設定エラーにする。設定ファイルをチームで共有しているなら、全員がプラグインを更新してからキーを書く（[更新](#更新)）。
-  - 設定は Run の開始時に状態ファイルへ保存するので、MCP の拒否で止まってから設定ファイルに足しても、進行中の Run には効かない。進行中の Run には、依頼者が許可したときだけ、`request-review` に `--agy-allow-rule 'mcp(サーバー/ツール)'`（複数ならカンマ区切り）を付けて再実行する。足したルールは状態ファイルに保存され、その Run の残りのラウンドにも効く。次の Run からも使うなら設定ファイルにも書く。
-  - 渡したルールは、Run 開始時の要約と `.tmp/review-loop/<run>/<ラウンド>.agy.log` に出る。
-  - 2026-12-05 に agy 1.5.24 で、ルールを渡さない回は `supabase/list_migrations` が拒否されて打ち切られ、`mcp(supabase/*)` を渡した回（設定ファイルと `--agy-allow-rule` の両方）は通ってレビューが最後まで終わることを確かめた。
-- **失敗の判定**: agy は許可されていない操作を試みるとそこでレビューを終え、終了コード 0 のまま空の応答を返すことがある。構造化された最終応答（`--json-schema` の結果）が無いか、拒否された操作があれば（途中で打ち切られた不完全なレビューかもしれない）失敗として扱い、拒否された操作と実行したコマンドを `.tmp/review-loop/<run>/<ラウンド>.agy.log` に残す。MCP のツールの拒否は再実行では直らないので、拒否された対象（`mcp(supabase/execute_sql)` など）と、許可するときの足し方を失敗の出力に出す。
-- **モデル**: `agy.model` が `null` だと、agy の設定（`~/.gemini/antigravity-cli/settings.json` の `model`）の既定で動く。軽いモデルが既定になっていることがあるので、レビューに使うモデルは `agy.model` で決めておくとよい（`agy models` で一覧が出る）。
-- **会話履歴**: agy には Codex の `--ephemeral` に当たるものが無く、レビューのたびに agy の会話履歴が 1 件ずつ残る。
+  - Of agy's permission rule formats ([Agent permissions](https://antigravity.google/docs/permissions)), you can use the per-tool `mcp(server/tool)` and the per-server `mcp(server/*)`. The server name is the key in `mcpServers` in agy's MCP configuration (each person's `~/.gemini/config/mcp_config.json`, or `.agents/mcp_config.json` in the repository). A rule with the wrong name simply matches no tool and does not cause an error.
+  - `mcp(*)`, which permits every server, and non-MCP rules such as `command(...)`, `read_url(...)` and `write_file(...)` are rejected when the configuration is validated. In agy, permitting `command` also applies to execution outside the sandbox, `read_url` is added to the sandbox's network permissions, and `write_file` can write outside the copy. Each of them can defeat the read-only substitute built from the throwaway copy and the sandbox. MCP servers also run outside the sandbox and the copy (there is no network access inside the sandbox, but MCP tools can reach databases and so on). Whatever a permitted tool can do, the reviewer can do.
+  - These rules apply to the review run only (they are added to the same settings as the `read_file(...)` rules and passed with `agy --settings` for that run). Your agy settings (`~/.gemini/antigravity-cli/settings.json`) are not modified, so other projects and interactive agy sessions are not affected.
+  - The `deny` and `ask` rules in your agy settings are carried over. agy decides in the order Deny > Ask > Allow, so your `deny` and `ask` win. A tool that matches `ask` is denied in headless mode, where confirmation is impossible, and the review is cut off. A tool that matches `deny` cannot be used, but the review continues without being cut off (both measured on 2026-12-05 with agy 1.5.24). `/review-loop:doctor` lists the `deny` and `ask` rules that overlap with `agy.allowRules`.
+  - The results of permitted MCP tools are passed to agy (Gemini), so their contents are sent to Google. Do not permit tools that return production data or personal information.
+  - A per-server rule (`mcp(server/*)`) also permits that server's write tools. Even with a per-tool rule, a tool that can run anything, such as `execute_sql`, can write. Either permit only servers that use a read-only connection (a read-only role or a local development database), or list only read-only tools one by one.
+  - Versions that do not support this key (0.5.1 and earlier) treat the unknown key under `agy` as a configuration error. If your team shares the configuration file, have everyone update the plugin before adding the key ([Updating](#updating)).
+  - The configuration is saved to the state file when a Run starts, so adding rules to the configuration file after a Run has stopped on an MCP denial does not affect that Run. For a Run in progress, and only when the person who made the request has approved it, rerun `request-review` with `--agy-allow-rule 'mcp(server/tool)'` (comma-separated for more than one). The added rules are saved in the state file and also apply to the remaining rounds of that Run. To use them in future Runs, add them to the configuration file as well.
+  - The rules passed to agy are shown in the summary at the start of the Run and in `.tmp/review-loop/<run>/<round>.agy.log`.
+  - On 2026-12-05, with agy 1.5.24, it was confirmed that a run without rules was cut off when `supabase/list_migrations` was denied, and that runs given `mcp(supabase/*)` (through both the configuration file and `--agy-allow-rule`) were permitted and completed the review.
+- **How failure is determined**: When agy attempts an operation that is not permitted, it may end the review there and return an empty response with exit code 0. If there is no structured final response (the result of `--json-schema`), or if any operation was denied (the review may be incomplete because it was cut off), the plugin treats it as a failure and records the denied operations and the commands that were run in `.tmp/review-loop/<run>/<round>.agy.log`. Rerunning does not fix an MCP tool denial, so the failure output shows what was denied (such as `mcp(supabase/execute_sql)`) and how to add a rule if you want to permit it.
+- **Model**: If `agy.model` is `null`, agy runs with the default in its own settings (`model` in `~/.gemini/antigravity-cli/settings.json`). The default may be a lightweight model, so it is best to set the model used for reviews in `agy.model` (`agy models` lists them).
+- **Conversation history**: agy has no equivalent of Codex's `--ephemeral`, so every review leaves one entry in agy's conversation history.
 
-## 自作スキルだけを他のエージェントで使う
+## Using only the standalone skills with other agents
 
-`write-review-request` と `perform-code-review` は特定のプロジェクトに依存しない書き方にしてあり、[skills CLI](https://github.com/vercel-labs/skills) で単体でも取り込める（Claude Code 以外のエージェントでも使える）。
+`write-review-request` and `perform-code-review` are written so that they do not depend on a particular project, and can be added individually with the [skills CLI](https://github.com/vercel-labs/skills) (they also work with agents other than Claude Code). The skills are written in Japanese.
 
 ```bash
 npx skills add naughty-planet/review-loop-plugin --skill write-review-request
@@ -247,22 +252,22 @@ npx skills add naughty-planet/review-loop-plugin --skill write-review-request
 npx skills add naughty-planet/review-loop-plugin --skill perform-code-review
 ```
 
-`review-loop` スキルはプラグインの script と Stop フックを前提にしているので、単体では取り込まない。
+The `review-loop` skill relies on the plugin's scripts and Stop hook, so do not add it on its own.
 
-## 前提にした Claude Code の仕様
+## Claude Code behavior this plugin relies on
 
-[公式ドキュメント](https://code.claude.com/docs/en/plugins)（plugins / plugin marketplaces / plugins reference / hooks / skills の節）で確かめた内容（2026-10-20 時点）。
+Confirmed in the [official documentation](https://code.claude.com/docs/en/plugins) (the plugins / plugin marketplaces / plugins reference / hooks / skills sections) as of 2026-10-20.
 
-- **マーケットプレイス**: `.claude-plugin/marketplace.json` に `name`・`owner.name`・`plugins[]`（各 `name` と `source`）を書く。`source` はマーケットプレイスのルートからの相対パス（`..` は使えない）。このリポジトリは `./plugins/review-loop` を指す。
-- **プラグイン**: `.claude-plugin/plugin.json` の必須項目は `name` だけ。`skills/<名前>/SKILL.md` と `hooks/hooks.json` は既定の場所なのでマニフェストに書かなくても読まれる。`version` を書くと、そのバージョンでキャッシュされる（更新を配るには上げる）。
-- **スキルの名前空間**: プラグインのスキルは `<プラグイン名>:<スキル名>` で呼ばれる（例 `/review-loop:write-review-request`）。手順の中から別のスキルを呼ぶときもこの名前を使う。
-- **フック**: `hooks/hooks.json` は `{"hooks": {"Stop": [...]}}` の形。コマンドの中で `${CLAUDE_PLUGIN_ROOT}`（プラグインの置き場所）が使える。Stop フックは標準入力の JSON（`session_id`・`cwd`・`stop_hook_active`・`background_tasks` など）を受け取り、標準出力に `{"decision":"block","reason":"..."}` を出すとターンの終了を止めて続行させる。
-- **スキル本文の変数**: `${CLAUDE_PLUGIN_ROOT}`・`${CLAUDE_SKILL_DIR}` はスキル本文と `allowed-tools` の Bash 規則の中で置き換えられる（Bash の環境変数としては渡らない）。
-- **権限**: プラグインから `permissions` は配れない。スキルの `allowed-tools` はそのターンの間だけ効く。
+- **Marketplace**: `.claude-plugin/marketplace.json` contains `name`, `owner.name` and `plugins[]` (each with `name` and `source`). `source` is a path relative to the marketplace root (`..` is not allowed). This repository points to `./plugins/review-loop`.
+- **Plugin**: The only required key in `.claude-plugin/plugin.json` is `name`. `skills/<name>/SKILL.md` and `hooks/hooks.json` are default locations, so they are loaded without being listed in the manifest. If `version` is set, the plugin is cached under that version (bump it to distribute an update).
+- **Skill namespace**: A plugin's skills are invoked as `<plugin name>:<skill name>` (e.g. `/review-loop:write-review-request`). The same name is used when one skill's procedure calls another skill.
+- **Hooks**: `hooks/hooks.json` has the form `{"hooks": {"Stop": [...]}}`. Commands can use `${CLAUDE_PLUGIN_ROOT}` (where the plugin is located). A Stop hook receives JSON on standard input (`session_id`, `cwd`, `stop_hook_active`, `background_tasks`, etc.), and printing `{"decision":"block","reason":"..."}` to standard output prevents the turn from ending and makes Claude continue.
+- **Variables in skill bodies**: `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_SKILL_DIR}` are substituted in the skill body and in the Bash rules of `allowed-tools` (they are not passed as Bash environment variables).
+- **Permissions**: A plugin cannot distribute `permissions`. A skill's `allowed-tools` apply only during that turn.
 
-## 開発
+## Development
 
-開発にも Bun を使う（テストは `bun:test`、ビルドは `Bun.build`）。配布物の `plugins/review-loop/dist/` はビルドしてコミットする。
+Development also uses Bun (`bun:test` for tests, `Bun.build` for builds). The distributed files in `plugins/review-loop/dist/` are built and committed.
 
 ```bash
 bun install
@@ -272,9 +277,9 @@ bun install
 bun run check
 ```
 
-`check` は `plugin.json` と `marketplace.json` の `version` が一致しているかを確かめたうえで型検査・テスト・ビルドを行い、ビルド結果がコミット済みの `dist/` と同じことまで確かめる。ソースは `src/`（`bin/` が各 script の入口、`commands/` が各コマンド、`lib/` が共通部分）、レビュアーに渡す文面とスキーマは `src/assets/`、レビュアーごとの呼び出しは `src/lib/reviewers/`。`src/e2e.test.ts` はビルド済みの `dist/` を Bun で実行し、偽の `codex` で 1 往復を、偽の `codex` と `agy` で 2 人でのレビュー（1 人の失敗と再実行）と、agy に渡す MCP の許可ルール（偽の `agy` は渡された設定を見るだけなので、許可の効き目は本物の `agy` で確かめる）を通す。
+`check` verifies that the `version` in `plugin.json` and `marketplace.json` match, then runs type checking, tests and the build, and finally verifies that the build output is identical to the committed `dist/`. The source is in `src/` (`bin/` has the entry point of each script, `commands/` the commands, `lib/` the shared code), the text and schema passed to the reviewers are in `src/assets/`, and the code that calls each reviewer is in `src/lib/reviewers/`. `src/e2e.test.ts` runs the built `dist/` on Bun and covers one full round with a fake `codex`, a two-reviewer review with fake `codex` and `agy` (including one reviewer failing and being rerun), and the MCP permission rules passed to agy (the fake `agy` only inspects the settings it receives, so whether the permissions take effect has to be checked with the real `agy`).
 
-手元のリポジトリをマーケットプレイスとして試すには:
+To try your local repository as a marketplace:
 
 ```bash
 claude plugin marketplace add /path/to/review-loop-plugin --scope local
@@ -284,8 +289,8 @@ claude plugin marketplace add /path/to/review-loop-plugin --scope local
 claude plugin install review-loop@review-loop --scope local
 ```
 
-`plugin.json` と `marketplace.json` の `version` を上げないと、インストール済みの環境には更新が届かない。
+Updates do not reach existing installations unless you bump the `version` in `plugin.json` and `marketplace.json`.
 
-## ライセンス
+## License
 
 [MIT](LICENSE)
