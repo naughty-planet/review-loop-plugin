@@ -1,0 +1,13 @@
+{
+	"name": "review-loop",
+	"version": "0.6.1",
+	"description": "実装 → Codex・agy（Antigravity CLI）のレビュー → 精査・修正 → 差分のみの再レビューを、対応すべき指摘が無くなるまで往復させ、コミットの確認まで行う。Stop フックで途中で止まらないようにする",
+	"author": {
+		"name": "naughty-planet",
+		"url": "https://github.com/naughty-planet"
+	},
+	"homepage": "https://github.com/naughty-planet/review-loop-plugin",
+	"repository": "https://github.com/naughty-planet/review-loop-plugin",
+	"license": "MIT",
+	"keywords": ["code-review", "codex", "antigravity", "gemini", "review-loop", "stop-hook"]
+}
