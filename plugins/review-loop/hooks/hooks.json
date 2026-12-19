@@ -1,5 +1,5 @@
 {
-	"description": "review-loop の Run が途中のままターンを終えようとしたら、次の工程を示して続行させる",
+	"description": "If a turn is about to end while a review-loop Run is still in progress, show the next step and make Claude continue",
 	"hooks": {
 		"Stop": [
 			{
