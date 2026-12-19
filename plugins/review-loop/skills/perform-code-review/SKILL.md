@@ -5,57 +5,57 @@ description: The reviewer's procedure. Takes a review request and a target (comm
 
 # Perform Code Review
 
-依頼された変更を、依頼書とコードの現物からレビューして所見を返す。レビューの判断を返すところまでが範囲で、修正はしない。
+Review the requested change based on the review request and the actual code, and return findings. The scope ends at returning your judgment as a reviewer. Do not fix anything.
 
-## 前提と制約
+## Assumptions and constraints
 
-- **読み取り専用**: ファイルの作成・変更、index・HEAD・ブランチ・stash の変更、コミット、push をしない。過去の版は `git show <rev>:<path>`、差分は `git diff` で読む。
-- **再委譲しない**: 依頼書を受け取ったことを理由に別のエージェントへ回さない。全部を一人で読む。大きければ何回かに分けて読み、読み切れなかった範囲は未確認として報告する。
-- **根拠の出所を分ける**: 所見ごとに、コードを読んで確認した（source）、コマンドを実行して確かめた（measured）、推測（inferred）のどれかを示す。推測のまま断定しない。
-- **未確認を問題なしと書かない**: 依頼書の「テスト済み」「修正済み」は主張として扱い、`git diff` と実行結果の現物で確かめる。確かめられなければ未確認として書く。
-- **範囲を分ける**: 今回の変更で入った問題と、変更前からある問題を区別する。後者は参考として報告してよいが、対応必須とはしない。
-- **規約の正**: リポジトリに規約ファイル（`AGENTS.md`・`CLAUDE.md` など、依頼文で指定されたもの）があれば最初に読み、それに照らす。規約ファイルが無ければ、既存のコードの書き方・構成を規約とみなす。
+- **Read-only**: Do not create or modify files, change the index, HEAD, branches or stash, commit, or push. Read past versions with `git show <rev>:<path>` and diffs with `git diff`.
+- **Do not delegate further**: Receiving a review request is not a reason to pass it to another agent. Read everything yourself. If it is large, read it in several passes, and report anything you could not finish reading as unverified.
+- **Separate the sources of evidence**: For each finding, state whether you confirmed it by reading the code (source), confirmed it by running a command (measured), or inferred it (inferred). Do not assert something that is only an inference.
+- **Do not describe something unverified as having no problems**: Treat statements such as "tested" or "fixed" in the review request as claims, and check them against the actual `git diff` and execution results. If you cannot check them, report them as unverified.
+- **Separate the scope**: Distinguish problems introduced by this change from problems that existed before it. You may report the latter for reference, but do not treat them as requiring action.
+- **Where the conventions are**: If the repository has convention files (those named in the request, such as `AGENTS.md` and `CLAUDE.md`), read them first and judge against them. If there are none, treat the style and structure of the existing code as the conventions.
 
-## 手順
+## Procedure
 
-1. **対象の確定**: 依頼書の「レビュー対象」と指定されたコマンドで、変更ファイル一覧と差分を取る。未追跡ファイルも対象に含める。依頼書の一覧と `git` の実測が食い違えば実測を優先し、その差異を要約に書く。
-2. **差分を全部読む**: 最初の問題で止まらず最後まで読む。削除された処理の呼び出し元、変更された関数の利用箇所、関連するテストも開く。
-3. **要件との照合**: 依頼書の経緯・要件と実装を突き合わせる。要件の抜け、依頼範囲を超えた変更、意図的と書かれた箇所の妥当性を見る。
-4. **検証状況の裏取り**: 依頼書の検証状況を読み、実行できる確認（テスト・lint・差分の照合）は行う。実行できない環境ならその旨を未確認に書く。
-5. **所見の確定**: 観点と重大度の基準に当てはめ、確信の持てる所見だけを残す。
+1. **Establish the target**: Use the "review target" in the review request and the specified commands to get the list of changed files and the diff. Include untracked files. If the list in the review request and what `git` shows disagree, go with git and note the difference in the summary.
+2. **Read the whole diff**: Do not stop at the first problem; read to the end. Also open the callers of removed code, the places that use changed functions, and the related tests.
+3. **Compare with the requirements**: Check the implementation against the background and requirements in the review request. Look for missing requirements, changes beyond the scope of the request, and whether the places described as intentional are justified.
+4. **Check the verification status**: Read the verification status in the review request and do the checks you can run (tests, lint, comparing diffs). If your environment cannot run them, report that as unverified.
+5. **Finalize the findings**: Apply the review criteria and severity levels, and keep only the findings you are confident in.
 
-## 観点
+## Review criteria
 
-- **要件適合**: 依頼どおりか。逸脱は改善か問題か。計画・仕様書への参照があれば整合しているか。
-- **コード品質**: 責務の分離、エラー処理、型の明示、外部入力の検証、重複（意味の同じ規則が二重に持たれていないか）、境界値。
-- **設計**: 既存の構成（ディレクトリ構成・共通の仕組み）に沿うか。共通化すべき処理を各所で再定義していないか。
-- **テスト**: 実際の挙動を検証しているか。境界値・失敗経路があるか。追加・変更した挙動に対応するテストがあるか。
-- **運用**: スキーマ変更の移行、無人実行の制約、外部への投稿・データの書き込みなど不可逆な操作、ログ・証跡。
-- **文書**: 挙動を変えた箇所のコメント・ドキュメント・表（コマンドの一覧など）の更新。
+- **Meeting the requirements**: Does it do what was requested? Are deviations improvements or problems? If a plan or specification is referenced, is the change consistent with it?
+- **Code quality**: Separation of responsibilities, error handling, explicit types, validation of external input, duplication (is the same rule kept in two places?), boundary values.
+- **Design**: Does it follow the existing structure (directory layout, shared mechanisms)? Is logic that should be shared redefined in several places?
+- **Tests**: Do they verify actual behavior? Do they cover boundary values and failure paths? Is there a test for each behavior that was added or changed?
+- **Operations**: Migration for schema changes, constraints of unattended execution, irreversible operations such as posting externally or writing data, logs and audit trails.
+- **Documentation**: Were the comments, documents and tables (such as command lists) updated where behavior changed?
 
-## 重大度
+## Severity
 
-| 重大度 | 内容 |
+| Severity | Content |
 | --- | --- |
-| critical | 不具合、データ破損・消失、セキュリティ、動かない、不可逆な操作の誤り |
-| important | 設計上の問題、要件の抜け、不十分なエラー処理、テストの欠落、保守を損なう規約違反 |
-| minor | 可読性、小さな最適化、文書・コメントの磨き込み |
+| critical | Bugs, data corruption or loss, security, something that does not work, mistakes in irreversible operations |
+| important | Design problems, missing requirements, insufficient error handling, missing tests, convention violations that hurt maintainability |
+| minor | Readability, small optimizations, polishing documents and comments |
 
-数を揃えるために所見を作らない。問題が無ければ無いと書き、その根拠を要約に書く。
+Do not invent findings to make up the numbers. If there are no problems, say so and give the basis for that in the summary.
 
-## 所見の書き方
+## How to write a finding
 
-1 件ごとに、対象（ファイルと行）、何が問題か、なぜ問題か（どの入力・経路で起きるか）、どう直すか、根拠の出所を書く。表現は平易にし、「改善すべき」のような曖昧な指摘にしない。
+For each finding, give the location (file and lines), what the problem is, why it is a problem (which input or path triggers it), how to fix it, and the source of the evidence. Use plain wording, and avoid vague remarks such as "this should be improved".
 
-## 出力形式
+## Output format
 
-- **出力の形（JSON スキーマなど）が依頼文で指定されている場合**（review-loop からの依頼など）: その形どおりの内容だけを最終応答にする。項目の意味は依頼文の決まりに従う。
-- **それ以外（人・サブエージェントからの依頼）**: 日本語の Markdown で、次の見出しの順に書く（依頼文で別の言語が指定されていれば、見出しも含めてその言語で書く）。
-  1. `### 良い点`（具体的に）
-  2. `### 所見` を `#### Critical` / `#### Important` / `#### Minor` に分け、各件を「対象・内容・理由・直し方・根拠の出所」で書く
-  3. `### 未確認`（確かめられなかった事項。無ければ「なし」）
-  4. `### 判定`（マージ可 / 修正後に可 / 不可 と、1〜2 文の理由）
+- **If the request specifies the output format (a JSON schema, for example)**, as review-loop does: make the final response contain only what that format defines. The meaning of each item, and the language to write in, follow the rules in the request.
+- **Otherwise (a request from a person or a subagent)**: write Markdown with the following headings in this order. Write in the language the request specifies, or else in the language of the request, and translate the headings into that language too.
+  1. `### Strengths` (be specific)
+  2. `### Findings`, split into `#### Critical` / `#### Important` / `#### Minor`, with each finding giving the location, details, reason, fix and source of the evidence
+  3. `### Unverified` (what you could not check; "none" if there is nothing)
+  4. `### Verdict` (ready to merge / ready after fixes / not ready, with a reason in 1-2 sentences)
 
-## 完了条件
+## Completion criteria
 
-対象の全差分を読み、所見・未確認・判定を上の形式で返したら完了。修正・ステージ・コミットは行わない。
+You are done once you have read the entire target diff and returned the findings, the unverified items and the verdict in the format above. Do not fix, stage or commit anything.

@@ -1449,7 +1449,7 @@ var main = async (args) => {
   const messagePath = messageArg === undefined ? runFilePath(workDir, state.runId, messageName) : resolveRepoPath(root, messageArg);
   const message = await readTextIfExists(messagePath);
   if (message === null) {
-    throw new Error(t(`\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u304C\u3042\u308A\u307E\u305B\u3093: ${messagePath}\u3002review-loop \u30B9\u30AD\u30EB\u306E\u300C\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u306E\u66F8\u304D\u65B9\u300D\u306B\u5F93\u3063\u3066\u66F8\u304D\u3001${runFileDisplayPath(state.runId, messageName)} \u306B\u4FDD\u5B58\u3057\u3066\u304F\u3060\u3055\u3044`, `The commit message is missing: ${messagePath}. Write it following the "\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u306E\u66F8\u304D\u65B9" (how to write commit messages) section of the review-loop skill and save it to ${runFileDisplayPath(state.runId, messageName)}`));
+    throw new Error(t(`\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u304C\u3042\u308A\u307E\u305B\u3093: ${messagePath}\u3002review-loop \u30B9\u30AD\u30EB\u306E\u300CWriting the commit message\u300D\u306B\u5F93\u3063\u3066\u66F8\u304D\u3001${runFileDisplayPath(state.runId, messageName)} \u306B\u4FDD\u5B58\u3057\u3066\u304F\u3060\u3055\u3044`, `The commit message is missing: ${messagePath}. Write it following the "Writing the commit message" section of the review-loop skill and save it to ${runFileDisplayPath(state.runId, messageName)}`));
   }
   const problems = validateCommitMessage(message);
   if (problems.length > 0) {

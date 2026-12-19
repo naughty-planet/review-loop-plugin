@@ -11,11 +11,11 @@ import { t } from './i18n';
 export const DISPOSITIONS = ['addressed', 'rejected', 'out_of_scope'] as const;
 export type Disposition = (typeof DISPOSITIONS)[number];
 
-/** レビュアーへの依頼文（日本語の雛形）に差し込む名前 */
+/** レビュアーへの依頼文（英語の雛形）に差し込む名前 */
 export const DISPOSITION_LABELS: Record<Disposition, string> = {
-	addressed: '対応（修正）',
-	rejected: '却下',
-	out_of_scope: '範囲外として記録',
+	addressed: 'addressed (fixed)',
+	rejected: 'rejected',
+	out_of_scope: 'recorded as out of scope',
 };
 
 export const DispositionItemSchema = v.object({
@@ -98,7 +98,7 @@ export const validateDispositions = (
 		if (item.disposition !== 'addressed' && item.note.trim() === '') {
 			problems.push(
 				t(
-					`${item.id}: ${DISPOSITION_LABELS[item.disposition]} には note（根拠または記録の要約）が必要です`,
+					`${item.id}: ${item.disposition} には note（根拠または記録の要約）が必要です`,
 					`${item.id}: ${item.disposition} needs a note (the evidence, or a summary of the record)`,
 				),
 			);

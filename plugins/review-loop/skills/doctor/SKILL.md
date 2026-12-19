@@ -7,40 +7,40 @@ allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/dist/doctor.mjs*)
 
 # review-loop doctor
 
-review-loop をこのリポジトリで回せるかを確かめる。確かめるのは script で、このスキルを読む側（LLM）は結果を読んで直し方を伝える。レビュアーにレビューは出さない。
+Check whether review-loop can run in this repository. The script does the checking; you (the LLM reading this skill) read the results and explain how to fix problems. No review is requested from the reviewers.
 
-## 手順
+## Procedure
 
-1. 対象のリポジトリの中で次を実行する。依頼に `--run-commands` があれば付ける（`lintCommand`・`testCommand` を実際に実行して確かめる。時間がかかるので、付けるのは依頼されたときだけ）。
+1. Run the following inside the target repository. Add `--run-commands` if the request includes it (it actually runs `lintCommand` and `testCommand` to check them, which takes time, so add it only when asked).
 
    ```bash
    bun ${CLAUDE_PLUGIN_ROOT}/dist/doctor.mjs [--run-commands] [--language <ja|en>]
    ```
 
-   出力の言語は設定の `language`（既定は日本語）。依頼者が英語で話していて設定が無ければ `--language en` を付ける。結果の説明も依頼者の言語で書く。英語の出力では、以下の `[注意]` は `[WARN]` と出る。
+   The output language is `language` in the configuration (Japanese by default). If the user is speaking English and it is not configured, add `--language en`. Write your explanation of the results in the user's language too. In Japanese output, `[WARN]` is shown as `[注意]`.
 
-   一覧が出ずに失敗したら、script を動かす Bun が使えていない。
-   - `bun: command not found` など: Bun が入っていないか PATH に無い。`curl -fsSL https://bun.sh/install | bash`（Homebrew なら `brew install oven-sh/bun/bun`）で入れ、シェルを開き直してから Claude Code を再起動するよう伝える。入っているのに見つからないなら、`~/.bun/bin` が PATH にあるかを確かめてもらう。
-   - 構文や API のエラー: Bun が古い。`bun upgrade` を案内する（1.3 以上が必要）。
-   - どちらの場合も、他の項目は確かめられていないので、直したらもう一度 doctor を実行するよう伝える。
+   If it fails without printing the list, Bun, which runs the script, is not usable.
+   - `bun: command not found` or similar: Bun is not installed or not on the PATH. Tell the user to install it with `curl -fsSL https://bun.sh/install | bash` (or `brew install oven-sh/bun/bun` with Homebrew), reopen the shell, and restart Claude Code. If it is installed but not found, have them check that `~/.bun/bin` is on the PATH.
+   - Syntax or API errors: Bun is too old. Suggest `bun upgrade` (1.3 or later is required).
+   - In either case the other items have not been checked, so tell the user to run doctor again after fixing it.
 
-2. 結果をそのまま見せ、`[NG]` と `[注意]` の項目ごとに、`→` の対処を具体的な手順にして伝える。
-   - `[NG]` は直さないと Run が始められないか、途中で止まるもの。`[注意]` は回るが手間が増えるもの（例: allow が無いとループの途中で権限の確認が出る）。
-   - 設定ファイル（`.claude/review-loop.json`・`.claude/settings*.json`）の書き換えは、依頼者が頼んだときだけ行う。
-   - 「agy のサンドボックスに見せる場所」（英語では Locations exposed to agy's sandbox）が `[注意]` なら、agy はテストを流せないことが多い。ツールチェーンの場所（`which node`・`which bun` などの実体。`realpath` で確かめる）を `agy.readPaths`、依存の場所（`node_modules` など）を `agy.linkPaths` に足す方法を README.ja.md の「テストを流させる」（README.md の「Letting agy run tests」）に沿って伝える。許可した場所は agy（Gemini）から読めるので、認証情報を含む場所（`~` 全体や `~/.config`）は勧めない。
-   - 「agy に渡す許可ルール」（英語では Permission rules passed to agy）が `[注意]` なら、`agy.allowRules` のルールが、利用者自身の agy の設定（`~/.gemini/antigravity-cli/settings.json` の `permissions` の `deny`・`ask`）に負けている。agy は Deny > Ask > Allow の順で決める。`ask` に重なるツールは、呼ぶと確認を出せずに拒否されてレビューが打ち切られる。`deny` に重なるツールは使えないが、レビューは続く。どのルールがどれに負けているかを伝え、利用者の設定を見直すかどうかは依頼者に決めてもらう（利用者の agy の設定は書き換えない）。
-   - `--run-commands` を付けずに実行し、lint やテストのコマンドが設定されていれば、実行して確かめるかを尋ねてよい。
+2. Show the results as they are, and for each `[NG]` and `[WARN]` item, turn the fix after `→` into concrete steps.
+   - `[NG]` items prevent a Run from starting or stop it partway unless they are fixed. `[WARN]` items do not stop it but cost extra effort (for example, without the allow rule, permission prompts appear in the middle of the loop).
+   - Edit configuration files (`.claude/review-loop.json`, `.claude/settings*.json`) only when the user asks you to.
+   - If "Locations exposed to agy's sandbox" (「agy のサンドボックスに見せる場所」) is `[WARN]`, agy often cannot run tests. Explain how to add the toolchain locations (the real paths of `which node`, `which bun` and so on; check with `realpath`) to `agy.readPaths` and the dependency locations (such as `node_modules`) to `agy.linkPaths`, following "Letting agy run tests" in the plugin's README.md (「テストを流させる」 in README.ja.md). agy (Gemini) can read the permitted locations, so do not recommend locations that contain credentials (all of `~`, or `~/.config`).
+   - If "Permission rules passed to agy" (「agy に渡す許可ルール」) is `[WARN]`, rules in `agy.allowRules` are overridden by the user's own agy settings (`deny` and `ask` under `permissions` in `~/.gemini/antigravity-cli/settings.json`). agy decides in the order Deny > Ask > Allow. Calling a tool that matches `ask` is denied because confirmation is impossible, and the review is cut off. A tool that matches `deny` cannot be used, but the review continues. Explain which rule is overridden by which, and let the user decide whether to change their settings (do not edit the user's agy settings).
+   - If you ran it without `--run-commands` and lint or test commands are configured, you may ask whether to run them to check.
 
-3. `[NG]` が 0 件なら、doctor では確かめられないこと（Stop フックが効くか・ループの途中で権限の確認が出ないか・手順どおりに一周するか）を確かめる試運転を案内する。使い捨てのリポジトリで、レビュアーの負担を軽くして回す。
+3. If there are no `[NG]` items, guide the user through a trial run to check what doctor cannot (whether the Stop hook works, whether permission prompts appear in the middle of the loop, and whether the loop completes a full cycle). Use a throwaway repository and keep the load on the reviewer light.
 
    ```bash
    mkdir -p /tmp/rl-try && cd /tmp/rl-try && git init && echo 'export const add = (a, b) => a + b;' > calc.js && git add -A && git commit -m init
    ```
 
-   そのディレクトリで Claude Code を起動し、次を頼む。
+   Have the user start Claude Code in that directory and ask for the following (translated into the user's language).
 
    ```text
-   /review-loop:review-loop calc.js に割り算の関数を足して。0 で割ったら RangeError --effort low --max-rounds 2
+   /review-loop:review-loop Add a division function to calc.js. Throw a RangeError when dividing by 0 --effort low --max-rounds 2
    ```
 
-   コミットの確認待ちまで、依頼者が「続けて」と言わずに進めば成功。
+   It is a success if the loop reaches the commit confirmation without the user having to say "continue".

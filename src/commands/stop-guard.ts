@@ -90,8 +90,8 @@ export const renderNextStep = (state: RunState): string => {
 			);
 		case 'ready_to_finish':
 			return t(
-				`review-loop スキルの「コミットメッセージの書き方」に従って ${runFileDisplayPath(run, 'commit-message.txt')} に書き、${scriptCommand('finish-run')} --run ${run} を実行する`,
-				`write the commit message to ${runFileDisplayPath(run, 'commit-message.txt')} following the "コミットメッセージの書き方" (how to write commit messages) section of the review-loop skill, and run ${scriptCommand('finish-run')} --run ${run}`,
+				`review-loop スキルの「Writing the commit message」に従って ${runFileDisplayPath(run, 'commit-message.txt')} に書き、${scriptCommand('finish-run')} --run ${run} を実行する`,
+				`write the commit message to ${runFileDisplayPath(run, 'commit-message.txt')} following the "Writing the commit message" section of the review-loop skill, and run ${scriptCommand('finish-run')} --run ${run}`,
 			);
 		default:
 			return '';

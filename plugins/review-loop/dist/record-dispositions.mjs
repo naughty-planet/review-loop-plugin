@@ -1513,9 +1513,9 @@ var renderReviewResult = (result) => {
 // src/lib/dispositions.ts
 var DISPOSITIONS = ["addressed", "rejected", "out_of_scope"];
 var DISPOSITION_LABELS = {
-  addressed: "\u5BFE\u5FDC\uFF08\u4FEE\u6B63\uFF09",
-  rejected: "\u5374\u4E0B",
-  out_of_scope: "\u7BC4\u56F2\u5916\u3068\u3057\u3066\u8A18\u9332"
+  addressed: "addressed (fixed)",
+  rejected: "rejected",
+  out_of_scope: "recorded as out of scope"
 };
 var DispositionItemSchema = object({
   id: pipe(string(), regex(FINDING_ID_PATTERN)),
@@ -1550,7 +1550,7 @@ var validateDispositions = (input) => {
     }
     seen.add(item.id);
     if (item.disposition !== "addressed" && item.note.trim() === "") {
-      problems.push(t(`${item.id}: ${DISPOSITION_LABELS[item.disposition]} \u306B\u306F note\uFF08\u6839\u62E0\u307E\u305F\u306F\u8A18\u9332\u306E\u8981\u7D04\uFF09\u304C\u5FC5\u8981\u3067\u3059`, `${item.id}: ${item.disposition} needs a note (the evidence, or a summary of the record)`));
+      problems.push(t(`${item.id}: ${item.disposition} \u306B\u306F note\uFF08\u6839\u62E0\u307E\u305F\u306F\u8A18\u9332\u306E\u8981\u7D04\uFF09\u304C\u5FC5\u8981\u3067\u3059`, `${item.id}: ${item.disposition} needs a note (the evidence, or a summary of the record)`));
     }
     if (item.disposition === "out_of_scope" && !hasOutOfScopeRecord(input.outOfScopeTodoText, input.runId, item.id)) {
       problems.push(t(`${item.id}: out_of_scope \u306E\u6240\u898B\u306F\u5148\u306B ${input.outOfScopeFile} \u306E\u4E00\u89A7\u3078\u3001\u767A\u898B\u5143\u300C${formatOutOfScopeSource(input.runId, item.id)}\u300D\u306E\u884C\u3068\u3057\u3066\u8FFD\u8A18\u3057\u3066\u304F\u3060\u3055\u3044`, `${item.id}: before marking a finding out_of_scope, add a row to the list in ${input.outOfScopeFile} whose source column is "${formatOutOfScopeSource(input.runId, item.id)}"`));
@@ -1618,7 +1618,7 @@ var renderNextStepAfterTriage = (phase, state) => {
     case "fixing":
       return t(`\u6B21\u306E\u5DE5\u7A0B: addressed \u306E\u6240\u898B\u3092\u4FEE\u6B63\u3057\u3001${describeChecks(state)}\u3092\u901A\u3057\u3066\u304B\u3089 ${scriptCommand("request-review")} --run ${state.runId} \u3092\u518D\u5B9F\u884C\u3059\u308B\uFF08\u30E9\u30A6\u30F3\u30C9 ${state.round + 1}\u3002\u4F9D\u983C\u66F8\u306F\u4F5C\u308A\u76F4\u3055\u306A\u3044\uFF09`, `Next step: fix the addressed findings, get ${describeChecks(state)} to pass, then rerun ${scriptCommand("request-review")} --run ${state.runId} (round ${state.round + 1}; do not rewrite the review request)`);
     case "ready_to_finish":
-      return t(`\u5BFE\u5FDC\u3059\u3079\u304D\u6240\u898B\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u6B21\u306E\u5DE5\u7A0B: review-loop \u30B9\u30AD\u30EB\u306E\u300C\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u306E\u66F8\u304D\u65B9\u300D\u306B\u5F93\u3063\u3066\u30E1\u30C3\u30BB\u30FC\u30B8\u3092\u66F8\u3044\u3066 ${runFileDisplayPath(state.runId, "commit-message.txt")} \u306B\u4FDD\u5B58\u3057\u3001${scriptCommand("finish-run")} --run ${state.runId} \u3092\u5B9F\u884C\u3059\u308B`, `No findings need action. Next step: write a commit message following the "\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u306E\u66F8\u304D\u65B9" (how to write commit messages) section of the review-loop skill, save it to ${runFileDisplayPath(state.runId, "commit-message.txt")}, and run ${scriptCommand("finish-run")} --run ${state.runId}`);
+      return t(`\u5BFE\u5FDC\u3059\u3079\u304D\u6240\u898B\u306F\u3042\u308A\u307E\u305B\u3093\u3002\u6B21\u306E\u5DE5\u7A0B: review-loop \u30B9\u30AD\u30EB\u306E\u300CWriting the commit message\u300D\u306B\u5F93\u3063\u3066\u30E1\u30C3\u30BB\u30FC\u30B8\u3092\u66F8\u3044\u3066 ${runFileDisplayPath(state.runId, "commit-message.txt")} \u306B\u4FDD\u5B58\u3057\u3001${scriptCommand("finish-run")} --run ${state.runId} \u3092\u5B9F\u884C\u3059\u308B`, `No findings need action. Next step: write a commit message following the "Writing the commit message" section of the review-loop skill, save it to ${runFileDisplayPath(state.runId, "commit-message.txt")}, and run ${scriptCommand("finish-run")} --run ${state.runId}`);
     case "max_rounds":
       return t(`\u6700\u5927\u30E9\u30A6\u30F3\u30C9\u6570 ${state.config.maxRounds} \u306B\u9054\u3057\u307E\u3057\u305F\u3002addressed \u306E\u6240\u898B\u306F\u4FEE\u6B63\u3057\u307E\u3059\u304C\u30EC\u30D3\u30E5\u30FC\u306F\u51FA\u3055\u305A\u3001\u6B8B\u3063\u305F\u6240\u898B\u3068\u5BFE\u5FDC\u3092\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u5224\u65AD\u3092\u4EF0\u3044\u3067\u304F\u3060\u3055\u3044\uFF08\u30BF\u30FC\u30F3\u3092\u7D42\u3048\u3066\u3088\u3044\u3067\u3059\uFF09`, `Reached the maximum of ${state.config.maxRounds} rounds. Fix the addressed findings but do not request another review. Report the remaining findings and their dispositions to the user and ask them to decide (you may end the turn)`);
   }

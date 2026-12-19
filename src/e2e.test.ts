@@ -154,7 +154,7 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		expect(started.output).toContain('1.request.md --language en');
 		expect(retried.output).toContain('Write the notes in English');
 		expect(await readFile(join(codexDir, 'prompt-0.md'), 'utf8')).toContain(
-			'はEnglishで書く。',
+			'Write the text in English.',
 		);
 		// Codex は 1 回だけ、agy は 2 回呼ばれ、同じ依頼文を受け取る
 		expect((await readdir(codexDir)).filter((name) => name.startsWith('prompt'))).toHaveLength(1);
@@ -173,7 +173,7 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		expect(log).toContain('Commands run: git diff HEAD x');
 		expect(log).toContain('--model gemini-x');
 
-		// 残りの工程も英語で出る（見出しの名前として引用するスキルの節名だけは日本語）
+		// 残りの工程も英語で出る
 		const guard = await bun(
 			'stop-guard',
 			[],
@@ -194,7 +194,7 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		);
 		const recorded = await bun('record-dispositions');
 		expect(recorded.output).toContain('No findings need action.');
-		expect(recorded.output.replace('コミットメッセージの書き方', '')).not.toMatch(JAPANESE);
+		expect(recorded.output).not.toMatch(JAPANESE);
 		await writeFile(
 			join(repo, '.tmp', 'review-loop', runId, 'commit-message.txt'),
 			'feat: add division\n',
@@ -473,7 +473,7 @@ describe('dist の 1 往復（Bun で実行）', () => {
 		expect(review2.exitCode).toBe(0);
 		const prompt2 = await readFile(join(fakeCodexDir, 'prompt-1.md'), 'utf8');
 		expect(prompt2).toContain(
-			'- R1-1 [important] 0 で割る（calc.js:1-1 / Codex の所見）→ 対応（修正）',
+			'- R1-1 [important] 0 で割る (calc.js:1-1 / reported by Codex) → addressed (fixed)',
 		);
 		expect((await bun('record-dispositions', ['--none'])).exitCode).toBe(0);
 

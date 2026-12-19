@@ -4,7 +4,7 @@
 
 Claude Code が実装し、Codex CLI と agy（Antigravity CLI。Gemini など）のどちらか、または両方がレビューし、Claude Code が所見を精査して直す、という往復を、対応すべき指摘が無くなるまで自動で続ける Claude Code プラグイン。最後にコミットメッセージを書き、確認を取ってコミットする（設定で自動コミットにもできる）。Stop フックで、ループの途中で Claude がターンを終えないようにする。
 
-このリポジトリ自体が Claude Code のマーケットプレイスになっている（[openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) と同じ形）。既定の言語は日本語で、レビューの所見・依頼書・依頼者への報告・script の出力は、設定の `language` で英語に切り替えられる。スキルの本文とレビュアーへの依頼文の雛形は日本語で書いてある。
+このリポジトリ自体が Claude Code のマーケットプレイスになっている（[openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) と同じ形）。既定の言語は日本語で、レビューの所見・依頼書・依頼者への報告・script の出力は、設定の `language` で英語に切り替えられる。スキルの本文とレビュアーへの依頼文の雛形は英語で書いてある（出力の言語には影響しない）。
 
 ## 含まれるもの
 
@@ -188,7 +188,7 @@ claude plugin update review-loop@review-loop --scope project
 6. addressed があれば直して 4 へ戻る。無ければ 7 へ
 7. コミットメッセージを書き、`finish-run` がレビュー済みの内容と作業ツリーが同じことを確かめて確認待ちにする。承認後にコミットする
 
-詳しい手順は [skills/review-loop/SKILL.md](plugins/review-loop/skills/review-loop/SKILL.md)。
+詳しい手順は [skills/review-loop/SKILL.md](plugins/review-loop/skills/review-loop/SKILL.md)（英語）。
 
 ## agy（Antigravity CLI）をレビュアーにする
 
@@ -241,7 +241,7 @@ claude plugin update review-loop@review-loop --scope project
 
 ## 自作スキルだけを他のエージェントで使う
 
-`write-review-request` と `perform-code-review` は特定のプロジェクトに依存しない書き方にしてあり、[skills CLI](https://github.com/vercel-labs/skills) で単体でも取り込める（Claude Code 以外のエージェントでも使える）。
+`write-review-request` と `perform-code-review` は特定のプロジェクトに依存しない書き方にしてあり、[skills CLI](https://github.com/vercel-labs/skills) で単体でも取り込める（Claude Code 以外のエージェントでも使える）。本文は英語だが、出力は依頼の言語になる。
 
 ```bash
 npx skills add naughty-planet/review-loop-plugin --skill write-review-request

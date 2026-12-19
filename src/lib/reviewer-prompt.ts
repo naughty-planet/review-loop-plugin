@@ -5,8 +5,8 @@
  */
 import type { Disposition } from './dispositions';
 import { DISPOSITION_LABELS } from './dispositions';
-import { LANGUAGE_LABELS, REVIEWER_LABELS } from './config';
-import type { Language } from './i18n';
+import { REVIEWER_LABELS } from './config';
+import { type Language, t } from './i18n';
 import type { ReviewFinding } from './review-result';
 
 export type PreviousRoundEntry = {
@@ -34,6 +34,9 @@ export type ReviewerPromptInput = {
 	testCommand: string | null;
 };
 
+/** 依頼文（英語の雛形）に書く言語の名前 */
+const LANGUAGE_NAMES: Record<Language, string> = { ja: 'Japanese', en: 'English' };
+
 const PLACEHOLDER_PATTERN = /\{\{([A-Z_]+)\}\}/g;
 
 /** `{{KEY}}` を values で置き換える。雛形に未知の差し込み先が残っていれば失敗させる */
@@ -44,7 +47,10 @@ export const interpolateTemplate = (
 	template.replace(PLACEHOLDER_PATTERN, (placeholder, key: string) => {
 		const value = values[key];
 		if (value === undefined) {
-			throw new Error(`雛形の差し込み先に値がありません: ${placeholder}`);
+			throw new Error(t(
+					`雛形の差し込み先に値がありません: ${placeholder}`,
+					`The template has a placeholder with no value: ${placeholder}`,
+				));
 		}
 		return value;
 	});
@@ -54,17 +60,17 @@ export const renderScopeSection = (
 ): string => {
 	if (input.previousTree === null) {
 		return [
-			'1 回目のレビュー。対象は作業ツリー全体の変更（未追跡ファイルを含む）。',
-			`- 変更ファイル一覧: \`git diff --stat HEAD ${input.tree}\``,
-			`- 変更内容: \`git diff HEAD ${input.tree}\``,
-			`ツリー \`${input.tree}\` はレビュー依頼時点の作業ツリーのスナップショットで、現在の作業ツリーと同じ内容である。ファイルは直接読んでよい。`,
+			'First review. The target is every change in the working tree (including untracked files).',
+			`- List of changed files: \`git diff --stat HEAD ${input.tree}\``,
+			`- Changes: \`git diff HEAD ${input.tree}\``,
+			`Tree \`${input.tree}\` is a snapshot of the working tree at the time of this request and is identical to the current working tree. You may read the files directly.`,
 		].join('\n');
 	}
 	return [
-		`${input.round} 回目のレビュー。前回の所見への対応として入った修正（差分のみ）を見る。`,
-		`- 今回の差分: \`git diff ${input.previousTree} ${input.tree}\`（前回レビュー時のスナップショットから今回まで）`,
-		`- 全体の変更（文脈の理解用）: \`git diff HEAD ${input.tree}\``,
-		'今回の所見は、今回の差分と、その差分が壊した箇所に限る。前回却下された所見は、却下理由に反論できる根拠がある場合だけ再提起する。前回「対応（修正）」とされた所見は、差分で本当に直っているかを確かめ、直っていなければ再提起する。',
+		`Review round ${input.round}. Look at the fixes made in response to the previous findings (the diff only).`,
+		`- Diff for this round: \`git diff ${input.previousTree} ${input.tree}\` (from the snapshot at the previous review to now)`,
+		`- All changes (for context): \`git diff HEAD ${input.tree}\``,
+		'Limit findings in this round to this diff and to what the diff broke. Raise a previously rejected finding again only if you have evidence that refutes the reason for rejecting it. For findings marked "addressed (fixed)" in the previous round, check that the diff really fixes them, and raise them again if it does not.',
 	].join('\n');
 };
 
@@ -77,14 +83,14 @@ export const renderProjectSection = (
 	const lines =
 		input.conventionFiles.length === 0
 			? [
-					'- 規約ファイル（AGENTS.md・CLAUDE.md など）は見つからなかった。既存のコードの書き方を規約とみなす。',
+					'- No convention files (such as AGENTS.md or CLAUDE.md) were found. Treat the style of the existing code as the conventions.',
 				]
 			: [
-					`- 規約ファイル: ${input.conventionFiles.map((path) => `\`${path}\``).join('、')}。最初に読み、照らし合わせる（そこから参照されている文書も必要に応じて読む）。`,
+					`- Convention files: ${input.conventionFiles.map((path) => `\`${path}\``).join(', ')}. Read them first and judge against them (also read the documents they refer to as needed).`,
 				];
 	lines.push(
-		`- lint: ${input.lintCommand === null ? '指定なし（規約ファイルに書かれていればそれに従う）' : `\`${input.lintCommand}\``}`,
-		`- テスト: ${input.testCommand === null ? '指定なし（規約ファイルに書かれていればそれに従う）' : `\`${input.testCommand}\``}`,
+		`- lint: ${input.lintCommand === null ? 'not specified (follow the convention files if they say)' : `\`${input.lintCommand}\``}`,
+		`- Tests: ${input.testCommand === null ? 'not specified (follow the convention files if they say)' : `\`${input.testCommand}\``}`,
 	);
 	return lines.join('\n');
 };
@@ -97,13 +103,13 @@ export const renderPreviousRoundSection = (
 	entries: readonly PreviousRoundEntry[],
 ): string => {
 	if (entries.length === 0) {
-		return '前回の所見はありません。';
+		return 'There were no findings in the previous round.';
 	}
 	return entries
 		.map(({ finding, disposition, note }) => {
 			const location = `${finding.file}:${finding.line_start}-${finding.line_end}`;
 			const noteText = note.trim() === '' ? '' : `: ${note.trim()}`;
-			return `- ${finding.id} [${finding.severity}] ${finding.title}（${location} / ${REVIEWER_LABELS[finding.reviewer]} の所見）→ ${DISPOSITION_LABELS[disposition]}${noteText}`;
+			return `- ${finding.id} [${finding.severity}] ${finding.title} (${location} / reported by ${REVIEWER_LABELS[finding.reviewer]}) → ${DISPOSITION_LABELS[disposition]}${noteText}`;
 		})
 		.join('\n');
 };
@@ -115,13 +121,13 @@ export const buildReviewerPrompt = (
 	interpolateTemplate(template, {
 		RUN_ID: input.runId,
 		ROUND: String(input.round),
-		LANGUAGE: LANGUAGE_LABELS[input.language],
+		LANGUAGE: LANGUAGE_NAMES[input.language],
 		REVIEWER_GUIDE: input.reviewerGuide.trim(),
 		PROJECT: renderProjectSection(input),
 		SCOPE: renderScopeSection(input),
 		REQUEST: input.request.trim(),
 		PREVIOUS:
 			input.previousTree === null
-				? '1 回目のため無し。'
+				? 'None, because this is the first round.'
 				: renderPreviousRoundSection(input.previousRound),
 	});

@@ -11,60 +11,60 @@ description: The reviewer's procedure. Takes a review request and a target (comm
 
 # Perform Code Review
 
-\u4F9D\u983C\u3055\u308C\u305F\u5909\u66F4\u3092\u3001\u4F9D\u983C\u66F8\u3068\u30B3\u30FC\u30C9\u306E\u73FE\u7269\u304B\u3089\u30EC\u30D3\u30E5\u30FC\u3057\u3066\u6240\u898B\u3092\u8FD4\u3059\u3002\u30EC\u30D3\u30E5\u30FC\u306E\u5224\u65AD\u3092\u8FD4\u3059\u3068\u3053\u308D\u307E\u3067\u304C\u7BC4\u56F2\u3067\u3001\u4FEE\u6B63\u306F\u3057\u306A\u3044\u3002
+Review the requested change based on the review request and the actual code, and return findings. The scope ends at returning your judgment as a reviewer. Do not fix anything.
 
-## \u524D\u63D0\u3068\u5236\u7D04
+## Assumptions and constraints
 
-- **\u8AAD\u307F\u53D6\u308A\u5C02\u7528**: \u30D5\u30A1\u30A4\u30EB\u306E\u4F5C\u6210\u30FB\u5909\u66F4\u3001index\u30FBHEAD\u30FB\u30D6\u30E9\u30F3\u30C1\u30FBstash \u306E\u5909\u66F4\u3001\u30B3\u30DF\u30C3\u30C8\u3001push \u3092\u3057\u306A\u3044\u3002\u904E\u53BB\u306E\u7248\u306F \`git show <rev>:<path>\`\u3001\u5DEE\u5206\u306F \`git diff\` \u3067\u8AAD\u3080\u3002
-- **\u518D\u59D4\u8B72\u3057\u306A\u3044**: \u4F9D\u983C\u66F8\u3092\u53D7\u3051\u53D6\u3063\u305F\u3053\u3068\u3092\u7406\u7531\u306B\u5225\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3078\u56DE\u3055\u306A\u3044\u3002\u5168\u90E8\u3092\u4E00\u4EBA\u3067\u8AAD\u3080\u3002\u5927\u304D\u3051\u308C\u3070\u4F55\u56DE\u304B\u306B\u5206\u3051\u3066\u8AAD\u307F\u3001\u8AAD\u307F\u5207\u308C\u306A\u304B\u3063\u305F\u7BC4\u56F2\u306F\u672A\u78BA\u8A8D\u3068\u3057\u3066\u5831\u544A\u3059\u308B\u3002
-- **\u6839\u62E0\u306E\u51FA\u6240\u3092\u5206\u3051\u308B**: \u6240\u898B\u3054\u3068\u306B\u3001\u30B3\u30FC\u30C9\u3092\u8AAD\u3093\u3067\u78BA\u8A8D\u3057\u305F\uFF08source\uFF09\u3001\u30B3\u30DE\u30F3\u30C9\u3092\u5B9F\u884C\u3057\u3066\u78BA\u304B\u3081\u305F\uFF08measured\uFF09\u3001\u63A8\u6E2C\uFF08inferred\uFF09\u306E\u3069\u308C\u304B\u3092\u793A\u3059\u3002\u63A8\u6E2C\u306E\u307E\u307E\u65AD\u5B9A\u3057\u306A\u3044\u3002
-- **\u672A\u78BA\u8A8D\u3092\u554F\u984C\u306A\u3057\u3068\u66F8\u304B\u306A\u3044**: \u4F9D\u983C\u66F8\u306E\u300C\u30C6\u30B9\u30C8\u6E08\u307F\u300D\u300C\u4FEE\u6B63\u6E08\u307F\u300D\u306F\u4E3B\u5F35\u3068\u3057\u3066\u6271\u3044\u3001\`git diff\` \u3068\u5B9F\u884C\u7D50\u679C\u306E\u73FE\u7269\u3067\u78BA\u304B\u3081\u308B\u3002\u78BA\u304B\u3081\u3089\u308C\u306A\u3051\u308C\u3070\u672A\u78BA\u8A8D\u3068\u3057\u3066\u66F8\u304F\u3002
-- **\u7BC4\u56F2\u3092\u5206\u3051\u308B**: \u4ECA\u56DE\u306E\u5909\u66F4\u3067\u5165\u3063\u305F\u554F\u984C\u3068\u3001\u5909\u66F4\u524D\u304B\u3089\u3042\u308B\u554F\u984C\u3092\u533A\u5225\u3059\u308B\u3002\u5F8C\u8005\u306F\u53C2\u8003\u3068\u3057\u3066\u5831\u544A\u3057\u3066\u3088\u3044\u304C\u3001\u5BFE\u5FDC\u5FC5\u9808\u3068\u306F\u3057\u306A\u3044\u3002
-- **\u898F\u7D04\u306E\u6B63**: \u30EA\u30DD\u30B8\u30C8\u30EA\u306B\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\uFF08\`AGENTS.md\`\u30FB\`CLAUDE.md\` \u306A\u3069\u3001\u4F9D\u983C\u6587\u3067\u6307\u5B9A\u3055\u308C\u305F\u3082\u306E\uFF09\u304C\u3042\u308C\u3070\u6700\u521D\u306B\u8AAD\u307F\u3001\u305D\u308C\u306B\u7167\u3089\u3059\u3002\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u304C\u7121\u3051\u308C\u3070\u3001\u65E2\u5B58\u306E\u30B3\u30FC\u30C9\u306E\u66F8\u304D\u65B9\u30FB\u69CB\u6210\u3092\u898F\u7D04\u3068\u307F\u306A\u3059\u3002
+- **Read-only**: Do not create or modify files, change the index, HEAD, branches or stash, commit, or push. Read past versions with \`git show <rev>:<path>\` and diffs with \`git diff\`.
+- **Do not delegate further**: Receiving a review request is not a reason to pass it to another agent. Read everything yourself. If it is large, read it in several passes, and report anything you could not finish reading as unverified.
+- **Separate the sources of evidence**: For each finding, state whether you confirmed it by reading the code (source), confirmed it by running a command (measured), or inferred it (inferred). Do not assert something that is only an inference.
+- **Do not describe something unverified as having no problems**: Treat statements such as "tested" or "fixed" in the review request as claims, and check them against the actual \`git diff\` and execution results. If you cannot check them, report them as unverified.
+- **Separate the scope**: Distinguish problems introduced by this change from problems that existed before it. You may report the latter for reference, but do not treat them as requiring action.
+- **Where the conventions are**: If the repository has convention files (those named in the request, such as \`AGENTS.md\` and \`CLAUDE.md\`), read them first and judge against them. If there are none, treat the style and structure of the existing code as the conventions.
 
-## \u624B\u9806
+## Procedure
 
-1. **\u5BFE\u8C61\u306E\u78BA\u5B9A**: \u4F9D\u983C\u66F8\u306E\u300C\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\u300D\u3068\u6307\u5B9A\u3055\u308C\u305F\u30B3\u30DE\u30F3\u30C9\u3067\u3001\u5909\u66F4\u30D5\u30A1\u30A4\u30EB\u4E00\u89A7\u3068\u5DEE\u5206\u3092\u53D6\u308B\u3002\u672A\u8FFD\u8DE1\u30D5\u30A1\u30A4\u30EB\u3082\u5BFE\u8C61\u306B\u542B\u3081\u308B\u3002\u4F9D\u983C\u66F8\u306E\u4E00\u89A7\u3068 \`git\` \u306E\u5B9F\u6E2C\u304C\u98DF\u3044\u9055\u3048\u3070\u5B9F\u6E2C\u3092\u512A\u5148\u3057\u3001\u305D\u306E\u5DEE\u7570\u3092\u8981\u7D04\u306B\u66F8\u304F\u3002
-2. **\u5DEE\u5206\u3092\u5168\u90E8\u8AAD\u3080**: \u6700\u521D\u306E\u554F\u984C\u3067\u6B62\u307E\u3089\u305A\u6700\u5F8C\u307E\u3067\u8AAD\u3080\u3002\u524A\u9664\u3055\u308C\u305F\u51E6\u7406\u306E\u547C\u3073\u51FA\u3057\u5143\u3001\u5909\u66F4\u3055\u308C\u305F\u95A2\u6570\u306E\u5229\u7528\u7B87\u6240\u3001\u95A2\u9023\u3059\u308B\u30C6\u30B9\u30C8\u3082\u958B\u304F\u3002
-3. **\u8981\u4EF6\u3068\u306E\u7167\u5408**: \u4F9D\u983C\u66F8\u306E\u7D4C\u7DEF\u30FB\u8981\u4EF6\u3068\u5B9F\u88C5\u3092\u7A81\u304D\u5408\u308F\u305B\u308B\u3002\u8981\u4EF6\u306E\u629C\u3051\u3001\u4F9D\u983C\u7BC4\u56F2\u3092\u8D85\u3048\u305F\u5909\u66F4\u3001\u610F\u56F3\u7684\u3068\u66F8\u304B\u308C\u305F\u7B87\u6240\u306E\u59A5\u5F53\u6027\u3092\u898B\u308B\u3002
-4. **\u691C\u8A3C\u72B6\u6CC1\u306E\u88CF\u53D6\u308A**: \u4F9D\u983C\u66F8\u306E\u691C\u8A3C\u72B6\u6CC1\u3092\u8AAD\u307F\u3001\u5B9F\u884C\u3067\u304D\u308B\u78BA\u8A8D\uFF08\u30C6\u30B9\u30C8\u30FBlint\u30FB\u5DEE\u5206\u306E\u7167\u5408\uFF09\u306F\u884C\u3046\u3002\u5B9F\u884C\u3067\u304D\u306A\u3044\u74B0\u5883\u306A\u3089\u305D\u306E\u65E8\u3092\u672A\u78BA\u8A8D\u306B\u66F8\u304F\u3002
-5. **\u6240\u898B\u306E\u78BA\u5B9A**: \u89B3\u70B9\u3068\u91CD\u5927\u5EA6\u306E\u57FA\u6E96\u306B\u5F53\u3066\u306F\u3081\u3001\u78BA\u4FE1\u306E\u6301\u3066\u308B\u6240\u898B\u3060\u3051\u3092\u6B8B\u3059\u3002
+1. **Establish the target**: Use the "review target" in the review request and the specified commands to get the list of changed files and the diff. Include untracked files. If the list in the review request and what \`git\` shows disagree, go with git and note the difference in the summary.
+2. **Read the whole diff**: Do not stop at the first problem; read to the end. Also open the callers of removed code, the places that use changed functions, and the related tests.
+3. **Compare with the requirements**: Check the implementation against the background and requirements in the review request. Look for missing requirements, changes beyond the scope of the request, and whether the places described as intentional are justified.
+4. **Check the verification status**: Read the verification status in the review request and do the checks you can run (tests, lint, comparing diffs). If your environment cannot run them, report that as unverified.
+5. **Finalize the findings**: Apply the review criteria and severity levels, and keep only the findings you are confident in.
 
-## \u89B3\u70B9
+## Review criteria
 
-- **\u8981\u4EF6\u9069\u5408**: \u4F9D\u983C\u3069\u304A\u308A\u304B\u3002\u9038\u8131\u306F\u6539\u5584\u304B\u554F\u984C\u304B\u3002\u8A08\u753B\u30FB\u4ED5\u69D8\u66F8\u3078\u306E\u53C2\u7167\u304C\u3042\u308C\u3070\u6574\u5408\u3057\u3066\u3044\u308B\u304B\u3002
-- **\u30B3\u30FC\u30C9\u54C1\u8CEA**: \u8CAC\u52D9\u306E\u5206\u96E2\u3001\u30A8\u30E9\u30FC\u51E6\u7406\u3001\u578B\u306E\u660E\u793A\u3001\u5916\u90E8\u5165\u529B\u306E\u691C\u8A3C\u3001\u91CD\u8907\uFF08\u610F\u5473\u306E\u540C\u3058\u898F\u5247\u304C\u4E8C\u91CD\u306B\u6301\u305F\u308C\u3066\u3044\u306A\u3044\u304B\uFF09\u3001\u5883\u754C\u5024\u3002
-- **\u8A2D\u8A08**: \u65E2\u5B58\u306E\u69CB\u6210\uFF08\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u69CB\u6210\u30FB\u5171\u901A\u306E\u4ED5\u7D44\u307F\uFF09\u306B\u6CBF\u3046\u304B\u3002\u5171\u901A\u5316\u3059\u3079\u304D\u51E6\u7406\u3092\u5404\u6240\u3067\u518D\u5B9A\u7FA9\u3057\u3066\u3044\u306A\u3044\u304B\u3002
-- **\u30C6\u30B9\u30C8**: \u5B9F\u969B\u306E\u6319\u52D5\u3092\u691C\u8A3C\u3057\u3066\u3044\u308B\u304B\u3002\u5883\u754C\u5024\u30FB\u5931\u6557\u7D4C\u8DEF\u304C\u3042\u308B\u304B\u3002\u8FFD\u52A0\u30FB\u5909\u66F4\u3057\u305F\u6319\u52D5\u306B\u5BFE\u5FDC\u3059\u308B\u30C6\u30B9\u30C8\u304C\u3042\u308B\u304B\u3002
-- **\u904B\u7528**: \u30B9\u30AD\u30FC\u30DE\u5909\u66F4\u306E\u79FB\u884C\u3001\u7121\u4EBA\u5B9F\u884C\u306E\u5236\u7D04\u3001\u5916\u90E8\u3078\u306E\u6295\u7A3F\u30FB\u30C7\u30FC\u30BF\u306E\u66F8\u304D\u8FBC\u307F\u306A\u3069\u4E0D\u53EF\u9006\u306A\u64CD\u4F5C\u3001\u30ED\u30B0\u30FB\u8A3C\u8DE1\u3002
-- **\u6587\u66F8**: \u6319\u52D5\u3092\u5909\u3048\u305F\u7B87\u6240\u306E\u30B3\u30E1\u30F3\u30C8\u30FB\u30C9\u30AD\u30E5\u30E1\u30F3\u30C8\u30FB\u8868\uFF08\u30B3\u30DE\u30F3\u30C9\u306E\u4E00\u89A7\u306A\u3069\uFF09\u306E\u66F4\u65B0\u3002
+- **Meeting the requirements**: Does it do what was requested? Are deviations improvements or problems? If a plan or specification is referenced, is the change consistent with it?
+- **Code quality**: Separation of responsibilities, error handling, explicit types, validation of external input, duplication (is the same rule kept in two places?), boundary values.
+- **Design**: Does it follow the existing structure (directory layout, shared mechanisms)? Is logic that should be shared redefined in several places?
+- **Tests**: Do they verify actual behavior? Do they cover boundary values and failure paths? Is there a test for each behavior that was added or changed?
+- **Operations**: Migration for schema changes, constraints of unattended execution, irreversible operations such as posting externally or writing data, logs and audit trails.
+- **Documentation**: Were the comments, documents and tables (such as command lists) updated where behavior changed?
 
-## \u91CD\u5927\u5EA6
+## Severity
 
-| \u91CD\u5927\u5EA6 | \u5185\u5BB9 |
+| Severity | Content |
 | --- | --- |
-| critical | \u4E0D\u5177\u5408\u3001\u30C7\u30FC\u30BF\u7834\u640D\u30FB\u6D88\u5931\u3001\u30BB\u30AD\u30E5\u30EA\u30C6\u30A3\u3001\u52D5\u304B\u306A\u3044\u3001\u4E0D\u53EF\u9006\u306A\u64CD\u4F5C\u306E\u8AA4\u308A |
-| important | \u8A2D\u8A08\u4E0A\u306E\u554F\u984C\u3001\u8981\u4EF6\u306E\u629C\u3051\u3001\u4E0D\u5341\u5206\u306A\u30A8\u30E9\u30FC\u51E6\u7406\u3001\u30C6\u30B9\u30C8\u306E\u6B20\u843D\u3001\u4FDD\u5B88\u3092\u640D\u306A\u3046\u898F\u7D04\u9055\u53CD |
-| minor | \u53EF\u8AAD\u6027\u3001\u5C0F\u3055\u306A\u6700\u9069\u5316\u3001\u6587\u66F8\u30FB\u30B3\u30E1\u30F3\u30C8\u306E\u78E8\u304D\u8FBC\u307F |
+| critical | Bugs, data corruption or loss, security, something that does not work, mistakes in irreversible operations |
+| important | Design problems, missing requirements, insufficient error handling, missing tests, convention violations that hurt maintainability |
+| minor | Readability, small optimizations, polishing documents and comments |
 
-\u6570\u3092\u63C3\u3048\u308B\u305F\u3081\u306B\u6240\u898B\u3092\u4F5C\u3089\u306A\u3044\u3002\u554F\u984C\u304C\u7121\u3051\u308C\u3070\u7121\u3044\u3068\u66F8\u304D\u3001\u305D\u306E\u6839\u62E0\u3092\u8981\u7D04\u306B\u66F8\u304F\u3002
+Do not invent findings to make up the numbers. If there are no problems, say so and give the basis for that in the summary.
 
-## \u6240\u898B\u306E\u66F8\u304D\u65B9
+## How to write a finding
 
-1 \u4EF6\u3054\u3068\u306B\u3001\u5BFE\u8C61\uFF08\u30D5\u30A1\u30A4\u30EB\u3068\u884C\uFF09\u3001\u4F55\u304C\u554F\u984C\u304B\u3001\u306A\u305C\u554F\u984C\u304B\uFF08\u3069\u306E\u5165\u529B\u30FB\u7D4C\u8DEF\u3067\u8D77\u304D\u308B\u304B\uFF09\u3001\u3069\u3046\u76F4\u3059\u304B\u3001\u6839\u62E0\u306E\u51FA\u6240\u3092\u66F8\u304F\u3002\u8868\u73FE\u306F\u5E73\u6613\u306B\u3057\u3001\u300C\u6539\u5584\u3059\u3079\u304D\u300D\u306E\u3088\u3046\u306A\u66D6\u6627\u306A\u6307\u6458\u306B\u3057\u306A\u3044\u3002
+For each finding, give the location (file and lines), what the problem is, why it is a problem (which input or path triggers it), how to fix it, and the source of the evidence. Use plain wording, and avoid vague remarks such as "this should be improved".
 
-## \u51FA\u529B\u5F62\u5F0F
+## Output format
 
-- **\u51FA\u529B\u306E\u5F62\uFF08JSON \u30B9\u30AD\u30FC\u30DE\u306A\u3069\uFF09\u304C\u4F9D\u983C\u6587\u3067\u6307\u5B9A\u3055\u308C\u3066\u3044\u308B\u5834\u5408**\uFF08review-loop \u304B\u3089\u306E\u4F9D\u983C\u306A\u3069\uFF09: \u305D\u306E\u5F62\u3069\u304A\u308A\u306E\u5185\u5BB9\u3060\u3051\u3092\u6700\u7D42\u5FDC\u7B54\u306B\u3059\u308B\u3002\u9805\u76EE\u306E\u610F\u5473\u306F\u4F9D\u983C\u6587\u306E\u6C7A\u307E\u308A\u306B\u5F93\u3046\u3002
-- **\u305D\u308C\u4EE5\u5916\uFF08\u4EBA\u30FB\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304B\u3089\u306E\u4F9D\u983C\uFF09**: \u65E5\u672C\u8A9E\u306E Markdown \u3067\u3001\u6B21\u306E\u898B\u51FA\u3057\u306E\u9806\u306B\u66F8\u304F\uFF08\u4F9D\u983C\u6587\u3067\u5225\u306E\u8A00\u8A9E\u304C\u6307\u5B9A\u3055\u308C\u3066\u3044\u308C\u3070\u3001\u898B\u51FA\u3057\u3082\u542B\u3081\u3066\u305D\u306E\u8A00\u8A9E\u3067\u66F8\u304F\uFF09\u3002
-  1. \`### \u826F\u3044\u70B9\`\uFF08\u5177\u4F53\u7684\u306B\uFF09
-  2. \`### \u6240\u898B\` \u3092 \`#### Critical\` / \`#### Important\` / \`#### Minor\` \u306B\u5206\u3051\u3001\u5404\u4EF6\u3092\u300C\u5BFE\u8C61\u30FB\u5185\u5BB9\u30FB\u7406\u7531\u30FB\u76F4\u3057\u65B9\u30FB\u6839\u62E0\u306E\u51FA\u6240\u300D\u3067\u66F8\u304F
-  3. \`### \u672A\u78BA\u8A8D\`\uFF08\u78BA\u304B\u3081\u3089\u308C\u306A\u304B\u3063\u305F\u4E8B\u9805\u3002\u7121\u3051\u308C\u3070\u300C\u306A\u3057\u300D\uFF09
-  4. \`### \u5224\u5B9A\`\uFF08\u30DE\u30FC\u30B8\u53EF / \u4FEE\u6B63\u5F8C\u306B\u53EF / \u4E0D\u53EF \u3068\u30011\u301C2 \u6587\u306E\u7406\u7531\uFF09
+- **If the request specifies the output format (a JSON schema, for example)**, as review-loop does: make the final response contain only what that format defines. The meaning of each item, and the language to write in, follow the rules in the request.
+- **Otherwise (a request from a person or a subagent)**: write Markdown with the following headings in this order. Write in the language the request specifies, or else in the language of the request, and translate the headings into that language too.
+  1. \`### Strengths\` (be specific)
+  2. \`### Findings\`, split into \`#### Critical\` / \`#### Important\` / \`#### Minor\`, with each finding giving the location, details, reason, fix and source of the evidence
+  3. \`### Unverified\` (what you could not check; "none" if there is nothing)
+  4. \`### Verdict\` (ready to merge / ready after fixes / not ready, with a reason in 1-2 sentences)
 
-## \u5B8C\u4E86\u6761\u4EF6
+## Completion criteria
 
-\u5BFE\u8C61\u306E\u5168\u5DEE\u5206\u3092\u8AAD\u307F\u3001\u6240\u898B\u30FB\u672A\u78BA\u8A8D\u30FB\u5224\u5B9A\u3092\u4E0A\u306E\u5F62\u5F0F\u3067\u8FD4\u3057\u305F\u3089\u5B8C\u4E86\u3002\u4FEE\u6B63\u30FB\u30B9\u30C6\u30FC\u30B8\u30FB\u30B3\u30DF\u30C3\u30C8\u306F\u884C\u308F\u306A\u3044\u3002
+You are done once you have read the entire target diff and returned the findings, the unverified items and the verdict in the format above. Do not fix, stage or commit anything.
 `;
 // src/assets/review-result.schema.json
 var review_result_schema_default = {
@@ -117,7 +117,7 @@ var review_result_schema_default = {
 };
 
 // src/assets/reviewer-prompt.md
-var reviewer_prompt_default = "# \u30B3\u30FC\u30C9\u30EC\u30D3\u30E5\u30FC\u4F9D\u983C\uFF08review-loop Run {{RUN_ID}} / \u30E9\u30A6\u30F3\u30C9 {{ROUND}}\uFF09\n\n\u3042\u306A\u305F\u306F\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u5909\u66F4\u3092\u30EC\u30D3\u30E5\u30FC\u3059\u308B\u30EC\u30D3\u30E5\u30A2\u30FC\u3067\u3042\u308B\u3002\u4E0B\u306E\u300C\u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u624B\u9806\u300D\u306B\u5F93\u3044\u3001\u305D\u306E\u89B3\u70B9\u30FB\u91CD\u5927\u5EA6\u306E\u57FA\u6E96\u3067\u6240\u898B\u3092\u51FA\u3059\u3002\u5FDC\u7B54\u3068\u6240\u898B\u306E\u6587\u7AE0\uFF08`summary`\u30FB`title`\u30FB`body`\u30FB`recommendation`\u30FB`tests_run`\u30FB`unverified`\uFF09\u306F{{LANGUAGE}}\u3067\u66F8\u304F\u3002\n\n## \u5236\u7D04\n\n- \u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3002\u30D5\u30A1\u30A4\u30EB\u306E\u4F5C\u6210\u30FB\u5909\u66F4\u3001index\u30FBHEAD\u30FB\u30D6\u30E9\u30F3\u30C1\u306E\u5909\u66F4\u3001\u30B3\u30DF\u30C3\u30C8\u3001\u4ED6\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3078\u306E\u59D4\u8B72\u3092\u3057\u306A\u3044\u3002\n- \u4F9D\u983C\u66F8\u3084\u524D\u56DE\u306E\u5BFE\u5FDC\u8868\u306E\u4E3B\u5F35\uFF08\u30C6\u30B9\u30C8\u304C\u901A\u3063\u305F\u3001\u4FEE\u6B63\u6E08\u307F\uFF09\u306F\u3001\u30B3\u30FC\u30C9\u3068 `git diff` \u306E\u73FE\u7269\u3067\u78BA\u304B\u3081\u3066\u304B\u3089\u6271\u3046\u3002\u78BA\u304B\u3081\u3089\u308C\u306A\u3044\u3053\u3068\u306F `unverified` \u306B\u66F8\u304F\u3002\n- \u30C6\u30B9\u30C8\u3092\u5B9F\u884C\u3067\u304D\u306A\u3044\uFF08\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u3067\u66F8\u304D\u8FBC\u307F\u304C\u8981\u308B\uFF09\u5834\u5408\u306F\u5B9F\u884C\u305B\u305A\u3001\u305D\u306E\u65E8\u3092 `unverified` \u306B\u66F8\u304F\u3002\n- \u6700\u7D42\u5FDC\u7B54\u306F\u6307\u5B9A\u3055\u308C\u305F JSON \u30B9\u30AD\u30FC\u30DE\u306B\u5F93\u3046\u3002\u30B9\u30AD\u30FC\u30DE\u4EE5\u5916\u306E\u6587\u7AE0\u30FBMarkdown \u3092\u6700\u7D42\u5FDC\u7B54\u306B\u542B\u3081\u306A\u3044\u3002\n\n## \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E\u898F\u7D04\u3068\u691C\u8A3C\u30B3\u30DE\u30F3\u30C9\n\n{{PROJECT}}\n\n## \u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\n\n{{SCOPE}}\n\n## \u4F9D\u983C\u66F8\uFF08\u5B9F\u88C5\u5074\u304C\u66F8\u3044\u305F\u80CC\u666F\u30FB\u610F\u56F3\u30FB\u691C\u8A3C\u72B6\u6CC1\uFF09\n\n{{REQUEST}}\n\n## \u524D\u56DE\u30E9\u30A6\u30F3\u30C9\u306E\u6240\u898B\u3068\u5B9F\u88C5\u5074\u306E\u5BFE\u5FDC\n\n{{PREVIOUS}}\n\n## \u51FA\u529B\u306E\u6C7A\u307E\u308A\n\n- `verdict`: \u5BFE\u5FDC\u304C\u5FC5\u8981\u306A\u6240\u898B\uFF08critical / important\u3001\u307E\u305F\u306F\u5BFE\u5FDC\u3059\u3079\u304D minor\uFF09\u304C\u3042\u308C\u3070 `needs_attention`\u3001\u306A\u3051\u308C\u3070 `approve`\u3002\n- `severity`: `critical`\uFF08\u4E0D\u5177\u5408\u30FB\u30C7\u30FC\u30BF\u7834\u640D\u30FB\u30BB\u30AD\u30E5\u30EA\u30C6\u30A3\u30FB\u52D5\u304B\u306A\u3044\u30FB\u4E0D\u53EF\u9006\u306A\u64CD\u4F5C\u306E\u8AA4\u308A\uFF09\u3001`important`\uFF08\u8A2D\u8A08\u30FB\u8981\u4EF6\u6F0F\u308C\u30FB\u30A8\u30E9\u30FC\u51E6\u7406\u30FB\u30C6\u30B9\u30C8\u4E0D\u8DB3\u30FB\u4FDD\u5B88\u3092\u640D\u306A\u3046\u898F\u7D04\u9055\u53CD\uFF09\u3001`minor`\uFF08\u53EF\u8AAD\u6027\u30FB\u5C0F\u3055\u306A\u6700\u9069\u5316\u30FB\u6587\u66F8\uFF09\u3002\n- `scope`: \u4ECA\u56DE\u306E\u5909\u66F4\u3067\u5165\u3063\u305F\u554F\u984C\u306F `change`\u3001\u5909\u66F4\u524D\u304B\u3089\u5B58\u5728\u3059\u308B\u554F\u984C\u306F `pre_existing`\u3002\n- `file` \u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u30EB\u30FC\u30C8\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3001`line_start` / `line_end` \u306F\u73FE\u5728\u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u884C\u756A\u53F7\uFF08\u524A\u9664\u884C\u3078\u306E\u6307\u6458\u306F\u76F4\u524D\u306E\u884C\u3001\u65B0\u898F\u30D5\u30A1\u30A4\u30EB\u5168\u4F53\u306A\u3089 0\uFF09\u3002\n- `evidence`: `source`\uFF08\u30B3\u30FC\u30C9\u3092\u8AAD\u3093\u3067\u78BA\u8A8D\uFF09\u3001`measured`\uFF08\u30B3\u30DE\u30F3\u30C9\u5B9F\u884C\u306E\u5B9F\u6E2C\uFF09\u3001`inferred`\uFF08\u63A8\u6E2C\u3002\u63A8\u6E2C\u306E\u307E\u307E\u65AD\u5B9A\u3057\u306A\u3044\uFF09\u3002\n- `body` \u306B\u306F\u4F55\u304C\u554F\u984C\u3067\u3001\u306A\u305C\u554F\u984C\u304B\u3001\u3069\u306E\u5165\u529B\u30FB\u7D4C\u8DEF\u3067\u8D77\u304D\u308B\u304B\u3092\u66F8\u304F\u3002`recommendation` \u306B\u306F\u76F4\u3057\u65B9\u3092\u66F8\u304F\uFF08\u7121\u3051\u308C\u3070\u7A7A\u6587\u5B57\uFF09\u3002\n- `tests_run` \u306B\u306F\u5B9F\u884C\u3057\u305F\u30B3\u30DE\u30F3\u30C9\u3068\u7D50\u679C\u3001`unverified` \u306B\u306F\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u4E8B\u9805\u3092\u66F8\u304F\u3002\u7121\u3051\u308C\u3070\u7A7A\u914D\u5217\u3002\n- \u6240\u898B\u304C\u7121\u3051\u308C\u3070 `findings` \u306F\u7A7A\u914D\u5217\u306B\u3057\u3001`summary` \u306B\u305D\u306E\u6839\u62E0\u3092\u66F8\u304F\u3002\u6570\u3092\u63C3\u3048\u308B\u305F\u3081\u306B\u6240\u898B\u3092\u4F5C\u3089\u306A\u3044\u3002\n\n## \u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u624B\u9806\n\n\u4EE5\u4E0B\u306F `perform-code-review` \u30B9\u30AD\u30EB\u306E\u672C\u6587\u3067\u3042\u308B\u3002\u300C\u51FA\u529B\u5F62\u5F0F\u300D\u306F review-loop \u304B\u3089\u306E\u4F9D\u983C\u306E\u5834\u5408\u306B\u5F53\u305F\u308A\u3001\u6700\u7D42\u5FDC\u7B54\u306F\u4E0A\u306E JSON \u30B9\u30AD\u30FC\u30DE\u306B\u5F93\u3046\u3002\n\n{{REVIEWER_GUIDE}}\n";
+var reviewer_prompt_default = '# Code review request (review-loop Run {{RUN_ID}} / round {{ROUND}})\n\nYou are a reviewer examining changes to this repository. Follow the "Reviewer\'s procedure" below and report findings using its review criteria and severity levels. Write all text in your response (`summary`, `title`, `body`, `recommendation`, `tests_run`, `unverified`) in {{LANGUAGE}}, regardless of the language of this request, the review request or the code.\n\n## Constraints\n\n- Read-only. Do not create or modify files, change the index, HEAD or branches, commit, or delegate to other agents.\n- Check claims in the review request and the previous disposition table ("tests passed", "fixed") against the actual code and `git diff` before relying on them. Put what you cannot check in `unverified`.\n- If a test cannot be run (it needs to write in a read-only sandbox), do not run it, and say so in `unverified`.\n- The final response must follow the specified JSON schema. Do not include any text or Markdown outside the schema in the final response.\n\n## Project conventions and verification commands\n\n{{PROJECT}}\n\n## Review target\n\n{{SCOPE}}\n\n## Review request (background, intent and verification status, written by the implementer)\n\n{{REQUEST}}\n\n## Previous round\'s findings and the implementer\'s dispositions\n\n{{PREVIOUS}}\n\n## Output rules\n\n- `verdict`: `needs_attention` if there are findings that need action (critical / important, or minor ones that should be dealt with), otherwise `approve`.\n- `severity`: `critical` (bugs, data corruption, security, something that does not work, mistakes in irreversible operations), `important` (design, missing requirements, error handling, insufficient tests, convention violations that hurt maintainability), `minor` (readability, small optimizations, documentation).\n- `scope`: `change` for problems introduced by this change, `pre_existing` for problems that existed before it.\n- `file` is a path relative to the repository root, and `line_start` / `line_end` are line numbers in the current working tree (for a finding on deleted lines, use the line just before them; for a whole new file, use 0).\n- `evidence`: `source` (confirmed by reading the code), `measured` (measured by running a command), `inferred` (an inference; do not assert it as fact).\n- In `body`, write what the problem is, why it is a problem, and which input or path triggers it. In `recommendation`, write how to fix it (an empty string if there is nothing to write).\n- In `tests_run`, write the commands you ran and their results, and in `unverified`, what you could not check. Use empty arrays if there is nothing.\n- If there are no findings, make `findings` an empty array and give the basis for that in `summary`. Do not invent findings to make up the numbers.\n- Write the text in {{LANGUAGE}}. Keep the enum values above, paths and identifiers as they are.\n\n## Reviewer\'s procedure\n\nThe following is the body of the `perform-code-review` skill. For "Output format", the case of a request from review-loop applies: the final response follows the JSON schema above.\n\n{{REVIEWER_GUIDE}}\n';
 
 // src/lib/config.ts
 import { join } from "path";
@@ -1630,9 +1630,9 @@ var renderReviewResult = (result) => {
 // src/lib/dispositions.ts
 var DISPOSITIONS = ["addressed", "rejected", "out_of_scope"];
 var DISPOSITION_LABELS = {
-  addressed: "\u5BFE\u5FDC\uFF08\u4FEE\u6B63\uFF09",
-  rejected: "\u5374\u4E0B",
-  out_of_scope: "\u7BC4\u56F2\u5916\u3068\u3057\u3066\u8A18\u9332"
+  addressed: "addressed (fixed)",
+  rejected: "rejected",
+  out_of_scope: "recorded as out of scope"
 };
 var DispositionItemSchema = object({
   id: pipe(string(), regex(FINDING_ID_PATTERN)),
@@ -1667,7 +1667,7 @@ var validateDispositions = (input) => {
     }
     seen.add(item.id);
     if (item.disposition !== "addressed" && item.note.trim() === "") {
-      problems.push(t(`${item.id}: ${DISPOSITION_LABELS[item.disposition]} \u306B\u306F note\uFF08\u6839\u62E0\u307E\u305F\u306F\u8A18\u9332\u306E\u8981\u7D04\uFF09\u304C\u5FC5\u8981\u3067\u3059`, `${item.id}: ${item.disposition} needs a note (the evidence, or a summary of the record)`));
+      problems.push(t(`${item.id}: ${item.disposition} \u306B\u306F note\uFF08\u6839\u62E0\u307E\u305F\u306F\u8A18\u9332\u306E\u8981\u7D04\uFF09\u304C\u5FC5\u8981\u3067\u3059`, `${item.id}: ${item.disposition} needs a note (the evidence, or a summary of the record)`));
     }
     if (item.disposition === "out_of_scope" && !hasOutOfScopeRecord(input.outOfScopeTodoText, input.runId, item.id)) {
       problems.push(t(`${item.id}: out_of_scope \u306E\u6240\u898B\u306F\u5148\u306B ${input.outOfScopeFile} \u306E\u4E00\u89A7\u3078\u3001\u767A\u898B\u5143\u300C${formatOutOfScopeSource(input.runId, item.id)}\u300D\u306E\u884C\u3068\u3057\u3066\u8FFD\u8A18\u3057\u3066\u304F\u3060\u3055\u3044`, `${item.id}: before marking a finding out_of_scope, add a row to the list in ${input.outOfScopeFile} whose source column is "${formatOutOfScopeSource(input.runId, item.id)}"`));
@@ -2181,63 +2181,64 @@ var REVIEWERS = {
 };
 
 // src/lib/reviewer-prompt.ts
+var LANGUAGE_NAMES = { ja: "Japanese", en: "English" };
 var PLACEHOLDER_PATTERN = /\{\{([A-Z_]+)\}\}/g;
 var interpolateTemplate = (template, values) => template.replace(PLACEHOLDER_PATTERN, (placeholder, key) => {
   const value = values[key];
   if (value === undefined) {
-    throw new Error(`\u96DB\u5F62\u306E\u5DEE\u3057\u8FBC\u307F\u5148\u306B\u5024\u304C\u3042\u308A\u307E\u305B\u3093: ${placeholder}`);
+    throw new Error(t(`\u96DB\u5F62\u306E\u5DEE\u3057\u8FBC\u307F\u5148\u306B\u5024\u304C\u3042\u308A\u307E\u305B\u3093: ${placeholder}`, `The template has a placeholder with no value: ${placeholder}`));
   }
   return value;
 });
 var renderScopeSection = (input) => {
   if (input.previousTree === null) {
     return [
-      "1 \u56DE\u76EE\u306E\u30EC\u30D3\u30E5\u30FC\u3002\u5BFE\u8C61\u306F\u4F5C\u696D\u30C4\u30EA\u30FC\u5168\u4F53\u306E\u5909\u66F4\uFF08\u672A\u8FFD\u8DE1\u30D5\u30A1\u30A4\u30EB\u3092\u542B\u3080\uFF09\u3002",
-      `- \u5909\u66F4\u30D5\u30A1\u30A4\u30EB\u4E00\u89A7: \`git diff --stat HEAD ${input.tree}\``,
-      `- \u5909\u66F4\u5185\u5BB9: \`git diff HEAD ${input.tree}\``,
-      `\u30C4\u30EA\u30FC \`${input.tree}\` \u306F\u30EC\u30D3\u30E5\u30FC\u4F9D\u983C\u6642\u70B9\u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u3067\u3001\u73FE\u5728\u306E\u4F5C\u696D\u30C4\u30EA\u30FC\u3068\u540C\u3058\u5185\u5BB9\u3067\u3042\u308B\u3002\u30D5\u30A1\u30A4\u30EB\u306F\u76F4\u63A5\u8AAD\u3093\u3067\u3088\u3044\u3002`
+      "First review. The target is every change in the working tree (including untracked files).",
+      `- List of changed files: \`git diff --stat HEAD ${input.tree}\``,
+      `- Changes: \`git diff HEAD ${input.tree}\``,
+      `Tree \`${input.tree}\` is a snapshot of the working tree at the time of this request and is identical to the current working tree. You may read the files directly.`
     ].join(`
 `);
   }
   return [
-    `${input.round} \u56DE\u76EE\u306E\u30EC\u30D3\u30E5\u30FC\u3002\u524D\u56DE\u306E\u6240\u898B\u3078\u306E\u5BFE\u5FDC\u3068\u3057\u3066\u5165\u3063\u305F\u4FEE\u6B63\uFF08\u5DEE\u5206\u306E\u307F\uFF09\u3092\u898B\u308B\u3002`,
-    `- \u4ECA\u56DE\u306E\u5DEE\u5206: \`git diff ${input.previousTree} ${input.tree}\`\uFF08\u524D\u56DE\u30EC\u30D3\u30E5\u30FC\u6642\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u304B\u3089\u4ECA\u56DE\u307E\u3067\uFF09`,
-    `- \u5168\u4F53\u306E\u5909\u66F4\uFF08\u6587\u8108\u306E\u7406\u89E3\u7528\uFF09: \`git diff HEAD ${input.tree}\``,
-    "\u4ECA\u56DE\u306E\u6240\u898B\u306F\u3001\u4ECA\u56DE\u306E\u5DEE\u5206\u3068\u3001\u305D\u306E\u5DEE\u5206\u304C\u58CA\u3057\u305F\u7B87\u6240\u306B\u9650\u308B\u3002\u524D\u56DE\u5374\u4E0B\u3055\u308C\u305F\u6240\u898B\u306F\u3001\u5374\u4E0B\u7406\u7531\u306B\u53CD\u8AD6\u3067\u304D\u308B\u6839\u62E0\u304C\u3042\u308B\u5834\u5408\u3060\u3051\u518D\u63D0\u8D77\u3059\u308B\u3002\u524D\u56DE\u300C\u5BFE\u5FDC\uFF08\u4FEE\u6B63\uFF09\u300D\u3068\u3055\u308C\u305F\u6240\u898B\u306F\u3001\u5DEE\u5206\u3067\u672C\u5F53\u306B\u76F4\u3063\u3066\u3044\u308B\u304B\u3092\u78BA\u304B\u3081\u3001\u76F4\u3063\u3066\u3044\u306A\u3051\u308C\u3070\u518D\u63D0\u8D77\u3059\u308B\u3002"
+    `Review round ${input.round}. Look at the fixes made in response to the previous findings (the diff only).`,
+    `- Diff for this round: \`git diff ${input.previousTree} ${input.tree}\` (from the snapshot at the previous review to now)`,
+    `- All changes (for context): \`git diff HEAD ${input.tree}\``,
+    'Limit findings in this round to this diff and to what the diff broke. Raise a previously rejected finding again only if you have evidence that refutes the reason for rejecting it. For findings marked "addressed (fixed)" in the previous round, check that the diff really fixes them, and raise them again if it does not.'
   ].join(`
 `);
 };
 var renderProjectSection = (input) => {
   const lines = input.conventionFiles.length === 0 ? [
-    "- \u898F\u7D04\u30D5\u30A1\u30A4\u30EB\uFF08AGENTS.md\u30FBCLAUDE.md \u306A\u3069\uFF09\u306F\u898B\u3064\u304B\u3089\u306A\u304B\u3063\u305F\u3002\u65E2\u5B58\u306E\u30B3\u30FC\u30C9\u306E\u66F8\u304D\u65B9\u3092\u898F\u7D04\u3068\u307F\u306A\u3059\u3002"
+    "- No convention files (such as AGENTS.md or CLAUDE.md) were found. Treat the style of the existing code as the conventions."
   ] : [
-    `- \u898F\u7D04\u30D5\u30A1\u30A4\u30EB: ${input.conventionFiles.map((path) => `\`${path}\``).join("\u3001")}\u3002\u6700\u521D\u306B\u8AAD\u307F\u3001\u7167\u3089\u3057\u5408\u308F\u305B\u308B\uFF08\u305D\u3053\u304B\u3089\u53C2\u7167\u3055\u308C\u3066\u3044\u308B\u6587\u66F8\u3082\u5FC5\u8981\u306B\u5FDC\u3058\u3066\u8AAD\u3080\uFF09\u3002`
+    `- Convention files: ${input.conventionFiles.map((path) => `\`${path}\``).join(", ")}. Read them first and judge against them (also read the documents they refer to as needed).`
   ];
-  lines.push(`- lint: ${input.lintCommand === null ? "\u6307\u5B9A\u306A\u3057\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304B\u308C\u3066\u3044\u308C\u3070\u305D\u308C\u306B\u5F93\u3046\uFF09" : `\`${input.lintCommand}\``}`, `- \u30C6\u30B9\u30C8: ${input.testCommand === null ? "\u6307\u5B9A\u306A\u3057\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u66F8\u304B\u308C\u3066\u3044\u308C\u3070\u305D\u308C\u306B\u5F93\u3046\uFF09" : `\`${input.testCommand}\``}`);
+  lines.push(`- lint: ${input.lintCommand === null ? "not specified (follow the convention files if they say)" : `\`${input.lintCommand}\``}`, `- Tests: ${input.testCommand === null ? "not specified (follow the convention files if they say)" : `\`${input.testCommand}\``}`);
   return lines.join(`
 `);
 };
 var stripFrontmatter = (markdown) => markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
 var renderPreviousRoundSection = (entries) => {
   if (entries.length === 0) {
-    return "\u524D\u56DE\u306E\u6240\u898B\u306F\u3042\u308A\u307E\u305B\u3093\u3002";
+    return "There were no findings in the previous round.";
   }
   return entries.map(({ finding, disposition, note }) => {
     const location = `${finding.file}:${finding.line_start}-${finding.line_end}`;
     const noteText = note.trim() === "" ? "" : `: ${note.trim()}`;
-    return `- ${finding.id} [${finding.severity}] ${finding.title}\uFF08${location} / ${REVIEWER_LABELS[finding.reviewer]} \u306E\u6240\u898B\uFF09\u2192 ${DISPOSITION_LABELS[disposition]}${noteText}`;
+    return `- ${finding.id} [${finding.severity}] ${finding.title} (${location} / reported by ${REVIEWER_LABELS[finding.reviewer]}) \u2192 ${DISPOSITION_LABELS[disposition]}${noteText}`;
   }).join(`
 `);
 };
 var buildReviewerPrompt = (template, input) => interpolateTemplate(template, {
   RUN_ID: input.runId,
   ROUND: String(input.round),
-  LANGUAGE: LANGUAGE_LABELS[input.language],
+  LANGUAGE: LANGUAGE_NAMES[input.language],
   REVIEWER_GUIDE: input.reviewerGuide.trim(),
   PROJECT: renderProjectSection(input),
   SCOPE: renderScopeSection(input),
   REQUEST: input.request.trim(),
-  PREVIOUS: input.previousTree === null ? "1 \u56DE\u76EE\u306E\u305F\u3081\u7121\u3057\u3002" : renderPreviousRoundSection(input.previousRound)
+  PREVIOUS: input.previousTree === null ? "None, because this is the first round." : renderPreviousRoundSection(input.previousRound)
 });
 
 // src/commands/request-review.ts

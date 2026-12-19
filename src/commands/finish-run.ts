@@ -186,8 +186,8 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	if (message === null) {
 		throw new Error(
 			t(
-				`コミットメッセージがありません: ${messagePath}。review-loop スキルの「コミットメッセージの書き方」に従って書き、${runFileDisplayPath(state.runId, messageName)} に保存してください`,
-				`The commit message is missing: ${messagePath}. Write it following the "コミットメッセージの書き方" (how to write commit messages) section of the review-loop skill and save it to ${runFileDisplayPath(state.runId, messageName)}`,
+				`コミットメッセージがありません: ${messagePath}。review-loop スキルの「Writing the commit message」に従って書き、${runFileDisplayPath(state.runId, messageName)} に保存してください`,
+				`The commit message is missing: ${messagePath}. Write it following the "Writing the commit message" section of the review-loop skill and save it to ${runFileDisplayPath(state.runId, messageName)}`,
 			),
 		);
 	}

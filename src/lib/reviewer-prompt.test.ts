@@ -47,15 +47,15 @@ describe('buildReviewerPrompt', () => {
 		});
 		expect(prompt).toContain(`git diff --stat HEAD ${base.tree}`);
 		expect(prompt).toContain(`git diff HEAD ${base.tree}`);
-		expect(prompt).not.toContain('前回の所見への対応として入った修正');
+		expect(prompt).not.toContain('fixes made in response to the previous findings');
 		expect(prompt).toContain('# レビュー依頼: X');
 		expect(prompt).toContain('# Perform Code Review');
 		// ファイルのパスを読ませず、本文を埋め込む（frontmatter は除く）
 		expect(prompt).not.toContain('SKILL.md');
 		expect(prompt).not.toContain('description:');
-		expect(prompt).toContain('- 規約ファイル: `AGENTS.md`。');
+		expect(prompt).toContain('- Convention files: `AGENTS.md`.');
 		expect(prompt).toContain('- lint: `npm run lint`');
-		expect(prompt).toContain('1 回目のため無し');
+		expect(prompt).toContain('None, because this is the first round');
 		expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
 	});
 
@@ -68,9 +68,9 @@ describe('buildReviewerPrompt', () => {
 				previousTree: null,
 				previousRound: [],
 			});
-		expect(render('ja')).toContain('は日本語で書く。');
-		expect(render('en')).toContain('は英語（English）で書く。');
-		expect(render('en')).not.toContain('は日本語で書く。');
+		expect(render('ja')).toContain('Write the text in Japanese.');
+		expect(render('en')).toContain('Write the text in English.');
+		expect(render('en')).not.toContain('in Japanese');
 	});
 
 	test('2 回目以降は前回のツリーからの差分と対応表を含む', () => {
@@ -91,10 +91,10 @@ describe('buildReviewerPrompt', () => {
 		expect(prompt).toContain(`git diff ${'a'.repeat(40)} ${base.tree}`);
 		expect(prompt).toContain('# レビュー依頼: X');
 		expect(prompt).toContain(
-			'- R1-1 [important] 所見（src/a.ts:1-2 / Codex の所見）→ 却下: 呼び出し元で検証済み',
+			'- R1-1 [important] 所見 (src/a.ts:1-2 / reported by Codex) → rejected: 呼び出し元で検証済み',
 		);
 		expect(prompt).toContain(
-			'- R1-2 [important] 所見（src/a.ts:1-2 / Codex の所見）→ 対応（修正）\n',
+			'- R1-2 [important] 所見 (src/a.ts:1-2 / reported by Codex) → addressed (fixed)\n',
 		);
 		expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
 	});
@@ -119,8 +119,8 @@ describe('renderProjectSection', () => {
 			lintCommand: null,
 			testCommand: null,
 		});
-		expect(text).toContain('見つからなかった');
-		expect(text).toContain('- テスト: 指定なし');
+		expect(text).toContain('No convention files');
+		expect(text).toContain('- Tests: not specified');
 	});
 });
 

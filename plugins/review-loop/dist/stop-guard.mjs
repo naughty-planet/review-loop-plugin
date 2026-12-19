@@ -1410,7 +1410,7 @@ var renderNextStep = (state) => {
     case "fixing":
       return t(`addressed \u306E\u6240\u898B\u3092\u4FEE\u6B63\u3057\u3066\u30C6\u30B9\u30C8\u3092\u901A\u3057\u3001${scriptCommand("request-review")} --run ${run} \u3092\u518D\u5B9F\u884C\u3059\u308B\uFF08\u30E9\u30A6\u30F3\u30C9 ${state.round + 1}\uFF09`, `fix the addressed findings, get the tests to pass, and rerun ${scriptCommand("request-review")} --run ${run} (round ${state.round + 1})`);
     case "ready_to_finish":
-      return t(`review-loop \u30B9\u30AD\u30EB\u306E\u300C\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u306E\u66F8\u304D\u65B9\u300D\u306B\u5F93\u3063\u3066 ${runFileDisplayPath(run, "commit-message.txt")} \u306B\u66F8\u304D\u3001${scriptCommand("finish-run")} --run ${run} \u3092\u5B9F\u884C\u3059\u308B`, `write the commit message to ${runFileDisplayPath(run, "commit-message.txt")} following the "\u30B3\u30DF\u30C3\u30C8\u30E1\u30C3\u30BB\u30FC\u30B8\u306E\u66F8\u304D\u65B9" (how to write commit messages) section of the review-loop skill, and run ${scriptCommand("finish-run")} --run ${run}`);
+      return t(`review-loop \u30B9\u30AD\u30EB\u306E\u300CWriting the commit message\u300D\u306B\u5F93\u3063\u3066 ${runFileDisplayPath(run, "commit-message.txt")} \u306B\u66F8\u304D\u3001${scriptCommand("finish-run")} --run ${run} \u3092\u5B9F\u884C\u3059\u308B`, `write the commit message to ${runFileDisplayPath(run, "commit-message.txt")} following the "Writing the commit message" section of the review-loop skill, and run ${scriptCommand("finish-run")} --run ${run}`);
     default:
       return "";
   }

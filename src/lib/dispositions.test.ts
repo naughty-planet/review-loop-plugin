@@ -111,7 +111,7 @@ describe('validateDispositions', () => {
 		});
 		expect(problems).toEqual([
 			'round が 1 ではありません: 2',
-			'R1-1: 却下 には note（根拠または記録の要約）が必要です',
+			'R1-1: rejected には note（根拠または記録の要約）が必要です',
 			'ID が重複しています: R1-1',
 			'所見に無い ID です: R1-9',
 			`R1-3: out_of_scope の所見は先に docs/out-of-scope-todo.md の一覧へ、発見元「review-loop ${RUN_ID} R1-3」の行として追記してください`,

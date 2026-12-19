@@ -59,8 +59,8 @@ export const renderNextStepAfterTriage = (
 			);
 		case 'ready_to_finish':
 			return t(
-				`対応すべき所見はありません。次の工程: review-loop スキルの「コミットメッセージの書き方」に従ってメッセージを書いて ${runFileDisplayPath(state.runId, 'commit-message.txt')} に保存し、${scriptCommand('finish-run')} --run ${state.runId} を実行する`,
-				`No findings need action. Next step: write a commit message following the "コミットメッセージの書き方" (how to write commit messages) section of the review-loop skill, save it to ${runFileDisplayPath(state.runId, 'commit-message.txt')}, and run ${scriptCommand('finish-run')} --run ${state.runId}`,
+				`対応すべき所見はありません。次の工程: review-loop スキルの「Writing the commit message」に従ってメッセージを書いて ${runFileDisplayPath(state.runId, 'commit-message.txt')} に保存し、${scriptCommand('finish-run')} --run ${state.runId} を実行する`,
+				`No findings need action. Next step: write a commit message following the "Writing the commit message" section of the review-loop skill, save it to ${runFileDisplayPath(state.runId, 'commit-message.txt')}, and run ${scriptCommand('finish-run')} --run ${state.runId}`,
 			);
 		case 'max_rounds':
 			return t(

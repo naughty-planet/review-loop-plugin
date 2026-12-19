@@ -6,84 +6,84 @@ argument-hint: "[--out <path>] [--language <ja|en>] [extra instructions]"
 
 # Write Review Request
 
-今のセッションで行った実装・修正を、文脈を持たない別のLLM（レビュアー）に引き継ぐためのレビュー依頼書を生成する。レビュアーはdiffと依頼書だけを頼りにレビューするため、「diffを読むだけではわからないこと」を言語化するのがこのスキルの目的。
+Generate a review request that hands the implementation or fixes made in this session over to another LLM (the reviewer) that has no context. The reviewer has only the diff and the review request to go on, so the purpose of this skill is to put into words what cannot be learned just by reading the diff.
 
-## 前提
+## Assumptions
 
-レビュアーは同じリポジトリの対象差分を読む。特定のレビュー依頼スキルの使用や再委譲を前提にしない。
-既存テンプレートとの互換性のため DESCRIPTION / PLAN_OR_REQUIREMENTS / BASE_SHA / HEAD_SHA のラベルは残すが、未コミットの変更を SHA の範囲へ無理に当てはめない。
+The reviewer reads the target diff in the same repository. Do not assume that the reviewer uses a particular review-request skill or delegates further.
+The labels DESCRIPTION / PLAN_OR_REQUIREMENTS / BASE_SHA / HEAD_SHA are kept for compatibility with existing templates, but do not force uncommitted changes into a SHA range.
 
 ## Workflow
 
-### Step 1: レビュー対象を実測で確定する
+### Step 1: Establish the review target by measuring it
 
-セッション文脈から今回の作業内容（依頼の経緯・要件・設計判断）を整理する。ただし変更の現物はセッションの記憶ではなくgitで実測する:
+Work out what was done from the session context (how the request came about, requirements, design decisions). Measure the actual changes with git, though, not from your memory of the session:
 
 ```bash
 git status
 git log --oneline -10
-git diff --stat   # 未コミット変更がある場合
-git diff --name-status <BASE_SHA> <HEAD_SHA>   # コミット済み範囲の変更ファイル一覧
-git ls-files --others --exclude-standard   # 未追跡ファイルの確認
+git diff --stat   # if there are uncommitted changes
+git diff --name-status <BASE_SHA> <HEAD_SHA>   # files changed in the committed range
+git ls-files --others --exclude-standard   # check for untracked files
 ```
 
-- 今回の作業がすべてコミット済み → BASE_SHA（作業開始直前のコミット）と HEAD_SHA を確定する。1セッションに複数の作業が混在している場合は、今回レビューを依頼する作業の直前コミットを起点にする。
-- 未コミットの変更が残っている → working treeレビューであることを明記し、対象ファイル一覧と、レビュアーが差分を見るためのコマンドを1行添える。案内するコマンドは `git diff HEAD` を基本とする（依頼書を渡す前に対象ファイルがステージされることがあるため。`git diff` はステージ後だと差分が出ず、新規追加ファイルはステージして初めてdiffに現れる）。
-- staged のみを対象とする依頼では `git diff --cached` を案内する。未追跡の対象ファイルは、ステージ前には `git diff HEAD` に現れないことと実ファイルのパスを併記する。レビュアーにはレビュー開始時点の状態を確認するよう伝える。依頼書作成のためにステージ・コミットはしない。
-- review-loop から `--out` 付きで呼ばれた場合も対象の確定は同じ。差分の範囲は review-loop の script がスナップショットで固定してレビュアーに渡すので、依頼書の確認コマンドは参考として `git diff HEAD` を書けばよく、ステージは不要。
-- セッションの記憶とgitの実測が食い違う場合（想定外のファイルが変更されている等）は実測を優先し、差異を依頼書に注記する。
-- 今回のセッションに対象となる実装作業が見つからない場合は、推測で書かずに「どの変更についての依頼書か」を1問だけ確認する。
+- All of the work is committed → determine BASE_SHA (the commit just before the work started) and HEAD_SHA. If one session contains several pieces of work, start from the commit just before the work you are requesting a review for.
+- Uncommitted changes remain → state clearly that this is a working tree review, and include the list of target files and one line with the command the reviewer should use to see the diff. Use `git diff HEAD` as the default command (the target files may be staged before the request is handed over; `git diff` shows nothing once they are staged, and newly added files only appear in a diff after they are staged).
+- For a request that covers only staged changes, give `git diff --cached`. For untracked target files, list the actual paths and note that they do not appear in `git diff HEAD` until they are staged. Tell the reviewer to check the state as of the start of the review. Do not stage or commit in order to write the review request.
+- When called from review-loop with `--out`, establish the target in the same way. The review-loop scripts fix the diff range with a snapshot and pass it to the reviewer, so it is enough to give `git diff HEAD` as a reference command, and staging is not needed.
+- If your memory of the session and what git shows disagree (for example, an unexpected file has changed), go with git and note the difference in the review request.
+- If you cannot find any implementation work in this session to write about, do not guess. Ask a single question: which change is the review request for?
 
-### Step 2: 依頼書を書く
+### Step 2: Write the review request
 
-以下のテンプレートで、diffを読むだけではわからないことを簡潔に書く。変更の規模に応じた長さとし、行数を満たすために説明を足さない。
+Using the template below, write concisely what cannot be learned just by reading the diff. Keep the length in proportion to the size of the change, and do not pad it to fill lines.
 
 ```markdown
-# レビュー依頼: <一言タイトル>
+# Review request: <short title>
 
-## 変更概要（DESCRIPTION）
+## Summary of the change (DESCRIPTION)
 
-<何を作った/変えたか。2〜4行>
+<What was built or changed, in 2-4 lines>
 
-## 経緯・要件（PLAN_OR_REQUIREMENTS）
+## Background and requirements (PLAN_OR_REQUIREMENTS)
 
-<なぜこの変更をしたか。元の依頼内容と満たすべき要件。参照したプラン・ドキュメントがあればリポジトリ内パスで示す>
+<Why this change was made. The original request and the requirements to meet. If a plan or document was used, give its path in the repository>
 
-## レビュー対象（BASE_SHA / HEAD_SHA）
+## Review target (BASE_SHA / HEAD_SHA)
 
-- 対象状態: <commit範囲 / staged / working tree>
-- BASE_SHA: <sha> / HEAD_SHA: <sha>（未コミットの場合はその旨と差分確認コマンド）
-- 変更ファイル: <一覧（git実測）>
-- 未追跡ファイル: <対象に含むもののパス、またはなし>
+- State: <commit range / staged / working tree>
+- BASE_SHA: <sha> / HEAD_SHA: <sha> (if uncommitted, say so and give the command for viewing the diff)
+- Changed files: <list (as measured with git)>
+- Untracked files: <paths of those included in the target, or "none">
 
-## diffから読み取れない意図・設計判断
+## Intent and design decisions not visible in the diff
 
-<この依頼書の核。以下の観点で該当するものだけを列挙する>
-- なぜこの実装方針を採ったか（検討して見送った代替案があればそれも）
-- 一見冗長・不自然に見えるが意図的な箇所
-- 既存コード・運用・仕様との整合のために従った制約
+<The core of this review request. List only the points below that apply>
+- Why this approach was taken (and any alternatives that were considered and dropped)
+- Places that look redundant or unnatural but are intentional
+- Constraints followed to stay consistent with existing code, operations or specifications
 
-## 検証状況
+## Verification status
 
-- 実施済み: <実行したテスト・実測での確認内容>
-- 未確認: <確認していないこと>
+- Done: <tests run, and what was confirmed by measurement>
+- Not verified: <what has not been checked>
 
-## 特に見てほしい点
+## Points to look at closely
 
-<自信のない箇所・判断に迷った箇所・議論してほしい点>
+<Places you are unsure about, decisions you hesitated over, points you want discussed>
 ```
 
-- スキル実行時に `--out`・`--language` 以外の引数（補足指示）が渡された場合は「特に見てほしい点」など該当する節へ反映する。
-- 検証状況では、実測・テストで確認したことと未確認のことを混ぜない。未確認の事項を「問題なし」と書かない。書くことがない節は無理に埋めず「なし」と書く（未確認だけは省略せず必ず書く）。
-- 内容は日本語で書く。`--language en` が渡された場合は、見出しも含めて全体を英語で書く（DESCRIPTION などのラベル・パス・コマンドはそのまま）。
+- If arguments other than `--out` and `--language` (extra instructions) are passed when the skill is run, reflect them in the relevant section, such as "Points to look at closely".
+- In the verification status, do not mix what was confirmed by measurement or tests with what was not verified. Do not describe something unverified as having no problems. Do not force content into a section that has none; write "none" (but never omit "Not verified").
+- Write the content in the language given by `--language` (`ja` is Japanese, `en` is English). Without it, use the language the user is speaking in this conversation. Write everything in that language, including the headings, but keep labels such as DESCRIPTION, paths and commands as they are.
 
-### Step 3: 出力する
+### Step 3: Output it
 
-- `--out <path>` が無い場合: 依頼書全文をコードブロックでチャットに出力する（コピペ用）。Markdownファイルや出力用ディレクトリは作成・保存しない。
-- `--out <path>` がある場合: そのパスへ依頼書をファイルとして書き、チャットには保存先と変更概要の1〜2行だけを出す（全文は繰り返さない）。保存先は `.tmp/` 配下か、既に存在するディレクトリの中に限る。review-loop では `.tmp/review-loop/<Run ID>/1.request.md` が渡される。
+- Without `--out <path>`: print the full review request in the chat as a code block (for copying). Do not create or save Markdown files or output directories.
+- With `--out <path>`: write the review request to that path as a file, and print only the path and a 1-2 line summary of the change in the chat (do not repeat the full text). The path must be under `.tmp/` or in a directory that already exists. review-loop passes `.tmp/review-loop/<Run ID>/1.request.md`.
 
-## 完了条件と範囲
+## Completion criteria and scope
 
-- 要件・対象差分・diffから読めない意図・検証済みと未確認を含む依頼書を、コードブロックでチャットに出力したか、`--out` のパスへ書いたら完了する。
-- このスキルの作業範囲は依頼書の生成と出力。実装・修正・コミット・レビュー自体は含まない。依頼書に書く事実の裏取りは、`git show` 等の読み取り専用の確認に限る。
-- 依頼書に書く経緯・意図は、今回のセッションで実際にあった依頼・判断に限る。それらしい理由を創作して補完しない。
+- You are done once a review request containing the requirements, the target diff, the intent that cannot be read from the diff, and what has and has not been verified has been printed in the chat as a code block or written to the `--out` path.
+- The scope of this skill is generating and outputting the review request. It does not include implementing, fixing, committing or reviewing. When checking facts for the review request, use only read-only commands such as `git show`.
+- Include only background and intent from requests and decisions that actually occurred in this session. Do not make up plausible reasons to fill gaps.

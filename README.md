@@ -7,7 +7,7 @@ A Claude Code plugin that automates the review cycle: Claude Code implements a c
 This repository is itself a Claude Code marketplace (the same layout as [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc)).
 
 > [!NOTE]
-> The default language is Japanese. Set [`language`](#4-configuration-file-optional) to `"en"` to get review findings, review requests, Claude's reports and script output in English. The bodies of the skills and the prompt template sent to the reviewers are written in Japanese.
+> The default language is Japanese. Set [`language`](#4-configuration-file-optional) to `"en"` to get review findings, review requests, Claude's reports and script output in English.
 
 ## What's included
 
@@ -191,7 +191,7 @@ You can also ask in words, such as 「レビューループで〜を実装して
 6. If any finding is addressed, Claude fixes it and returns to step 4. Otherwise it goes on to step 7
 7. Claude writes a commit message, and `finish-run` verifies that the working tree is identical to what was reviewed and then waits for confirmation. It commits after you approve
 
-For the detailed procedure, see [skills/review-loop/SKILL.md](plugins/review-loop/skills/review-loop/SKILL.md) (in Japanese).
+For the detailed procedure, see [skills/review-loop/SKILL.md](plugins/review-loop/skills/review-loop/SKILL.md).
 
 ## Using agy (Antigravity CLI) as a reviewer
 
@@ -244,7 +244,7 @@ Add `"agy"` to `reviewers` in `.claude/review-loop.json` to have Antigravity CLI
 
 ## Using only the standalone skills with other agents
 
-`write-review-request` and `perform-code-review` are written so that they do not depend on a particular project, and can be added individually with the [skills CLI](https://github.com/vercel-labs/skills) (they also work with agents other than Claude Code). The skills are written in Japanese.
+`write-review-request` and `perform-code-review` are written so that they do not depend on a particular project, and can be added individually with the [skills CLI](https://github.com/vercel-labs/skills) (they also work with agents other than Claude Code). They write in the language of your request.
 
 ```bash
 npx skills add naughty-planet/review-loop-plugin --skill write-review-request
