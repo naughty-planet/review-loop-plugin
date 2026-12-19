@@ -15,7 +15,7 @@ import {
 	DispositionsFileSchema,
 	decideNextPhase,
 	type NextPhaseAfterTriage,
-	OUT_OF_SCOPE_TEMPLATE,
+	outOfScopeTemplate,
 	validateDispositions,
 } from '../lib/dispositions';
 import { readTextIfExists, writeJson, writeText } from '../lib/fs';
@@ -32,9 +32,10 @@ import {
 	writeRunState,
 } from '../lib/state';
 import { parseFlags, parseJsonWith, scriptCommand } from '../lib/util';
+import { t } from '../lib/i18n';
 
 const usage = (): string =>
-	`Usage: ${scriptCommand('record-dispositions')} [--run <run-id>] [--file <対応表のパス>] [--none]`;
+	`Usage: ${scriptCommand('record-dispositions')} [--run <run-id>] [--file <${t('対応表のパス', 'path to the disposition table')}>] [--none]`;
 
 /** 修正のあとに通すコマンドの案内。設定が無ければ規約ファイルに従わせる */
 export const describeChecks = (state: RunState): string => {
@@ -42,8 +43,8 @@ export const describeChecks = (state: RunState): string => {
 		(command): command is string => command !== null,
 	);
 	return commands.length === 0
-		? '影響するテストと lint（規約ファイルの決まりに従う）'
-		: commands.map((command) => `\`${command}\``).join(' と ');
+		? t('影響するテストと lint（規約ファイルの決まりに従う）', 'the affected tests and lint (follow the convention files)')
+		: commands.map((command) => `\`${command}\``).join(t(' と ', ' and '));
 };
 
 export const renderNextStepAfterTriage = (
@@ -52,11 +53,20 @@ export const renderNextStepAfterTriage = (
 ): string => {
 	switch (phase) {
 		case 'fixing':
-			return `次の工程: addressed の所見を修正し、${describeChecks(state)}を通してから ${scriptCommand('request-review')} --run ${state.runId} を再実行する（ラウンド ${state.round + 1}。依頼書は作り直さない）`;
+			return t(
+				`次の工程: addressed の所見を修正し、${describeChecks(state)}を通してから ${scriptCommand('request-review')} --run ${state.runId} を再実行する（ラウンド ${state.round + 1}。依頼書は作り直さない）`,
+				`Next step: fix the addressed findings, get ${describeChecks(state)} to pass, then rerun ${scriptCommand('request-review')} --run ${state.runId} (round ${state.round + 1}; do not rewrite the review request)`,
+			);
 		case 'ready_to_finish':
-			return `対応すべき所見はありません。次の工程: review-loop スキルの「コミットメッセージの書き方」に従ってメッセージを書いて ${runFileDisplayPath(state.runId, 'commit-message.txt')} に保存し、${scriptCommand('finish-run')} --run ${state.runId} を実行する`;
+			return t(
+				`対応すべき所見はありません。次の工程: review-loop スキルの「コミットメッセージの書き方」に従ってメッセージを書いて ${runFileDisplayPath(state.runId, 'commit-message.txt')} に保存し、${scriptCommand('finish-run')} --run ${state.runId} を実行する`,
+				`No findings need action. Next step: write a commit message following the "コミットメッセージの書き方" (how to write commit messages) section of the review-loop skill, save it to ${runFileDisplayPath(state.runId, 'commit-message.txt')}, and run ${scriptCommand('finish-run')} --run ${state.runId}`,
+			);
 		case 'max_rounds':
-			return `最大ラウンド数 ${state.config.maxRounds} に達しました。addressed の所見は修正しますがレビューは出さず、残った所見と対応を依頼者に報告して判断を仰いでください（ターンを終えてよいです）`;
+			return t(
+				`最大ラウンド数 ${state.config.maxRounds} に達しました。addressed の所見は修正しますがレビューは出さず、残った所見と対応を依頼者に報告して判断を仰いでください（ターンを終えてよいです）`,
+				`Reached the maximum of ${state.config.maxRounds} rounds. Fix the addressed findings but do not request another review. Report the remaining findings and their dispositions to the user and ask them to decide (you may end the turn)`,
+			);
 	}
 };
 
@@ -70,7 +80,10 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const state = await resolveRunState(values.get('--run'), workDir);
 	if (state.phase !== 'triaging') {
 		throw new Error(
-			`Run ${state.runId} は「${PHASE_LABELS[state.phase]}」（${state.phase}）のため、対応表を記録できません。所見の精査待ちのときだけ記録できます`,
+			t(
+				`Run ${state.runId} は「${PHASE_LABELS[state.phase]}」（${state.phase}）のため、対応表を記録できません。所見の精査待ちのときだけ記録できます`,
+				`The disposition table cannot be recorded for Run ${state.runId}: ${PHASE_LABELS[state.phase]} (${state.phase}). It can only be recorded while the findings are waiting for triage`,
+			),
 		);
 	}
 	const round = state.round;
@@ -80,7 +93,10 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	);
 	if (resultText === null) {
 		throw new Error(
-			`レビュー結果がありません: ${runFileDisplayPath(state.runId, resultName)}`,
+			t(
+				`レビュー結果がありません: ${runFileDisplayPath(state.runId, resultName)}`,
+				`The review result is missing: ${runFileDisplayPath(state.runId, resultName)}`,
+			),
 		);
 	}
 	const result = parseJsonWith(
@@ -109,7 +125,10 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		const text = await readTextIfExists(path);
 		if (text === null) {
 			throw new Error(
-				`対応表がありません: ${path}。所見 0 件なら --none を付けてください`,
+				t(
+					`対応表がありません: ${path}。所見 0 件なら --none を付けてください`,
+					`The disposition table is missing: ${path}. If there are no findings, pass --none`,
+				),
 			);
 		}
 		dispositions = parseJsonWith(DispositionsFileSchema, text, path);
@@ -123,8 +142,8 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		outOfScopeTodoText === null &&
 		dispositions.items.some((item) => item.disposition === 'out_of_scope')
 	) {
-		await writeText(outOfScopePath, OUT_OF_SCOPE_TEMPLATE);
-		outOfScopeTodoText = OUT_OF_SCOPE_TEMPLATE;
+		outOfScopeTodoText = outOfScopeTemplate();
+		await writeText(outOfScopePath, outOfScopeTodoText);
 		createdTemplate = true;
 	}
 	const problems = validateDispositions({
@@ -140,10 +159,13 @@ export const main = async (args: readonly string[]): Promise<void> => {
 			[
 				...(createdTemplate
 					? [
-							`範囲外の記録ファイルが無かったので、雛形から ${outOfScopeFile} を作りました。記入の決まりに従って一覧へ行を追記してから再実行してください。`,
+							t(
+								`範囲外の記録ファイルが無かったので、雛形から ${outOfScopeFile} を作りました。記入の決まりに従って一覧へ行を追記してから再実行してください。`,
+								`The out-of-scope file did not exist, so ${outOfScopeFile} was created from the template. Add rows to the list following its rules, then run this again.`,
+							),
 						]
 					: []),
-				'対応表に問題があります:',
+				t('対応表に問題があります:', 'The disposition table has problems:'),
 				...problems.map((problem) => `- ${problem}`),
 			].join('\n'),
 		);
@@ -159,7 +181,10 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const next = await writeRunState({ ...state, phase: nextPhase }, workDir);
 	const counts = countDispositions(dispositions.items);
 	console.log(
-		`対応表を記録しました（Run ${state.runId} / ラウンド ${round} / ${dispositionsDisplay}）: 対応 ${counts.addressed} / 却下 ${counts.rejected} / 範囲外 ${counts.out_of_scope}`,
+		t(
+			`対応表を記録しました（Run ${state.runId} / ラウンド ${round} / ${dispositionsDisplay}）: 対応 ${counts.addressed} / 却下 ${counts.rejected} / 範囲外 ${counts.out_of_scope}`,
+			`Recorded the disposition table (Run ${state.runId} / round ${round} / ${dispositionsDisplay}): addressed ${counts.addressed} / rejected ${counts.rejected} / out of scope ${counts.out_of_scope}`,
+		),
 	);
 	console.log(renderNextStepAfterTriage(nextPhase, next));
 };

@@ -23,6 +23,9 @@ import { TEST_GIT_ENV } from './test-support/fixtures';
 
 const DIST = join(import.meta.dir, '..', 'plugins', 'review-loop', 'dist');
 
+/** 英語の出力に日本語が残っていないかの確認に使う（全角の記号も含む） */
+const JAPANESE = /[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]/;
+
 const FAKE_CODEX = `#!/bin/sh
 # -o の次の引数に最終応答を書く。呼ばれた回数で応答を変える
 out=""
@@ -70,10 +73,11 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 	let agyDir: string;
 	let env: NodeJS.ProcessEnv;
 
-	const bun = async (name: string, args: string[] = []) => {
+	const bun = async (name: string, args: string[] = [], input?: string) => {
 		const result = await runProcess('bun', [join(DIST, `${name}.mjs`), ...args], {
 			cwd: repo,
 			env,
+			input,
 		});
 		return { ...result, output: `${result.stdout}${result.stderr}` };
 	};
@@ -117,8 +121,9 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		const started = await bun('start-run', ['--task', '割り算を足す']);
 		expect(started.exitCode).toBe(0);
 		expect(started.output).toContain(
-			'- レビュアー: Codex（モデル 既定 / effort 既定）、agy（モデル gemini-x / effort 既定）',
+			'- Reviewers: Codex (model default / effort default), agy (model gemini-x / effort default)',
 		);
+		expect(started.output).not.toMatch(JAPANESE);
 		const runId = /Run (\d{4}-\d{2}-\d{2}\.\d{6})/.exec(started.output)?.[1];
 		if (!runId) throw new Error(started.output);
 		await writeFile(join(repo, 'calc.js'), 'export const div = (a, b) => a / b;\n');
@@ -130,8 +135,9 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 
 		const failed = await bun('request-review');
 		expect(failed.exitCode).toBe(1);
-		expect(failed.output).toContain('agy: agy が許可されていない操作（Bash）を試み');
+		expect(failed.output).toContain('agy: agy attempted actions that are not permitted (Bash)');
 		expect(failed.output).toContain(`.tmp/review-loop/${runId}/1.agy.log`);
+		expect(failed.output).not.toMatch(JAPANESE);
 		const state = JSON.parse(
 			await readFile(join(repo, '.tmp', 'review-loop', runId, 'state.json'), 'utf8'),
 		);
@@ -140,15 +146,15 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 
 		const retried = await bun('request-review');
 		expect(retried.exitCode).toBe(0);
-		expect(retried.output).toContain('Codex（モデル 既定 / effort 既定）: 前回の成功した結果を使い回す');
-		expect(retried.output).toContain('#### R1-1 [important] 0 で割る（Codex）');
-		expect(retried.output).toContain('#### R1-3 [critical] b が 0 のとき（agy）');
-		expect(retried.output).toContain('- 同じ箇所: R1-3（agy）');
+		expect(retried.output).toContain('Codex (model default / effort default): reusing the previous successful result');
+		expect(retried.output).toContain('#### R1-1 [important] 0 で割る (Codex)');
+		expect(retried.output).toContain('#### R1-3 [critical] b が 0 のとき (agy)');
+		expect(retried.output).toContain('- Same place: R1-3 (agy)');
 		// 設定の language が、次の工程の案内とレビュアーへの依頼文に届く
-		expect(started.output).toContain('1.request.md --language en で実行する');
-		expect(retried.output).toContain('note は英語（English）で書く');
+		expect(started.output).toContain('1.request.md --language en');
+		expect(retried.output).toContain('Write the notes in English');
 		expect(await readFile(join(codexDir, 'prompt-0.md'), 'utf8')).toContain(
-			'は英語（English）で書く。',
+			'はEnglishで書く。',
 		);
 		// Codex は 1 回だけ、agy は 2 回呼ばれ、同じ依頼文を受け取る
 		expect((await readdir(codexDir)).filter((name) => name.startsWith('prompt'))).toHaveLength(1);
@@ -164,8 +170,41 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		expect((await git(['status', '--short'])).stdout).toBe(statusBefore);
 		expect((await git(['worktree', 'list'])).stdout.trim().split('\n')).toHaveLength(1);
 		const log = await readFile(join(repo, '.tmp', 'review-loop', runId, '1.agy.log'), 'utf8');
-		expect(log).toContain('実行したコマンド: git diff HEAD x');
+		expect(log).toContain('Commands run: git diff HEAD x');
 		expect(log).toContain('--model gemini-x');
+
+		// 残りの工程も英語で出る（見出しの名前として引用するスキルの節名だけは日本語）
+		const guard = await bun(
+			'stop-guard',
+			[],
+			JSON.stringify({ session_id: 'session-e2e-agy', cwd: repo }),
+		);
+		expect(JSON.parse(guard.stdout).reason).toContain('Continue the loop.');
+		expect(guard.stdout).not.toMatch(JAPANESE);
+		await writeFile(
+			join(repo, '.tmp', 'review-loop', runId, '1.dispositions.json'),
+			JSON.stringify({
+				round: 1,
+				items: ['R1-1', 'R1-2', 'R1-3'].map((id) => ({
+					id,
+					disposition: 'rejected',
+					note: 'checked in the source',
+				})),
+			}),
+		);
+		const recorded = await bun('record-dispositions');
+		expect(recorded.output).toContain('No findings need action.');
+		expect(recorded.output.replace('コミットメッセージの書き方', '')).not.toMatch(JAPANESE);
+		await writeFile(
+			join(repo, '.tmp', 'review-loop', runId, 'commit-message.txt'),
+			'feat: add division\n',
+		);
+		const finished = await bun('finish-run');
+		expect(finished.output).toContain('Now waiting for commit confirmation.');
+		expect(finished.output).not.toMatch(JAPANESE);
+		const committed = await bun('finish-run', ['--commit']);
+		expect(committed.exitCode).toBe(0);
+		expect(committed.output).not.toMatch(JAPANESE);
 	}, 30_000);
 });
 
@@ -561,6 +600,15 @@ describe('dist の doctor（Bun で実行）', () => {
 		expect(after.exitCode).toBe(0);
 		expect(after.stdout).toContain(`[OK]   権限の allow: Bash(bun ${DIST}/*)`);
 		expect(after.stdout).toContain('結果: NG 0 件 / 注意 0 件');
+	});
+
+	test('--language en なら英語で出し、不正な値は拒否する', async () => {
+		const result = await doctor(['--language', 'en']);
+		expect(result.exitCode).toBe(0);
+		expect(result.stdout).toContain('Codex login: Logged in');
+		expect(result.stdout).toContain('Result: NG 0 / WARN 0');
+		expect(result.stdout).not.toMatch(JAPANESE);
+		expect((await doctor(['--language', 'fr'])).exitCode).toBe(1);
 	});
 
 	test('allow があっても、読めない設定ファイルがあれば注意にして直し方を示す', async () => {

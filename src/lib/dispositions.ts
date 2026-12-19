@@ -6,10 +6,12 @@
 import * as v from 'valibot';
 import type { RunPhase } from './state';
 import { FINDING_ID_PATTERN, type ReviewFinding } from './review-result';
+import { t } from './i18n';
 
 export const DISPOSITIONS = ['addressed', 'rejected', 'out_of_scope'] as const;
 export type Disposition = (typeof DISPOSITIONS)[number];
 
+/** レビュアーへの依頼文（日本語の雛形）に差し込む名前 */
 export const DISPOSITION_LABELS: Record<Disposition, string> = {
 	addressed: '対応（修正）',
 	rejected: '却下',
@@ -77,22 +79,28 @@ export const validateDispositions = (
 	const problems: string[] = [];
 	if (input.dispositions.round !== input.round) {
 		problems.push(
-			`round が ${input.round} ではありません: ${input.dispositions.round}`,
+			t(
+				`round が ${input.round} ではありません: ${input.dispositions.round}`,
+				`round is not ${input.round}: ${input.dispositions.round}`,
+			),
 		);
 	}
 	const findingIds = new Set(input.findings.map((finding) => finding.id));
 	const seen = new Set<string>();
 	for (const item of input.dispositions.items) {
 		if (!findingIds.has(item.id)) {
-			problems.push(`所見に無い ID です: ${item.id}`);
+			problems.push(t(`所見に無い ID です: ${item.id}`, `No finding has this ID: ${item.id}`));
 		}
 		if (seen.has(item.id)) {
-			problems.push(`ID が重複しています: ${item.id}`);
+			problems.push(t(`ID が重複しています: ${item.id}`, `Duplicate ID: ${item.id}`));
 		}
 		seen.add(item.id);
 		if (item.disposition !== 'addressed' && item.note.trim() === '') {
 			problems.push(
-				`${item.id}: ${DISPOSITION_LABELS[item.disposition]} には note（根拠または記録の要約）が必要です`,
+				t(
+					`${item.id}: ${DISPOSITION_LABELS[item.disposition]} には note（根拠または記録の要約）が必要です`,
+					`${item.id}: ${item.disposition} needs a note (the evidence, or a summary of the record)`,
+				),
 			);
 		}
 		if (
@@ -100,13 +108,16 @@ export const validateDispositions = (
 			!hasOutOfScopeRecord(input.outOfScopeTodoText, input.runId, item.id)
 		) {
 			problems.push(
-				`${item.id}: out_of_scope の所見は先に ${input.outOfScopeFile} の一覧へ、発見元「${formatOutOfScopeSource(input.runId, item.id)}」の行として追記してください`,
+				t(
+					`${item.id}: out_of_scope の所見は先に ${input.outOfScopeFile} の一覧へ、発見元「${formatOutOfScopeSource(input.runId, item.id)}」の行として追記してください`,
+					`${item.id}: before marking a finding out_of_scope, add a row to the list in ${input.outOfScopeFile} whose source column is "${formatOutOfScopeSource(input.runId, item.id)}"`,
+				),
 			);
 		}
 	}
 	for (const id of findingIds) {
 		if (!seen.has(id)) {
-			problems.push(`対応が書かれていない所見があります: ${id}`);
+			problems.push(t(`対応が書かれていない所見があります: ${id}`, `This finding has no disposition: ${id}`));
 		}
 	}
 	return problems;
@@ -134,7 +145,10 @@ export const checkNoneAllowed = (
 	dispositionsPath: string,
 ): string | null =>
 	findingCount > 0
-		? `所見が ${findingCount} 件あるため --none は使えません。対応表を ${dispositionsPath} に書いてください`
+		? t(
+			`所見が ${findingCount} 件あるため --none は使えません。対応表を ${dispositionsPath} に書いてください`,
+			`--none cannot be used because there are findings (${findingCount}). Write the disposition table to ${dispositionsPath}`,
+		)
 		: null;
 
 /** 直すものが無ければ完了へ。あれば次のラウンドへ進むが、上限に達していれば依頼者の判断へ回す */
@@ -150,7 +164,9 @@ export const decideNextPhase = (input: {
 };
 
 /** 範囲外の記録ファイルが無いときに作る雛形。一覧の行は `| OOS-<連番> |` で始め、発見元の欄に Run ID と所見 ID を書く */
-export const OUT_OF_SCOPE_TEMPLATE = `# 範囲外の問題の記録
+export const outOfScopeTemplate = (): string =>
+	t(
+		`# 範囲外の問題の記録
 
 作業の途中で見つけた、依頼の完了に必須でない不具合・改善案の記録。直さずにここへ書き、採否は後で決める。
 
@@ -165,4 +181,21 @@ export const OUT_OF_SCOPE_TEMPLATE = `# 範囲外の問題の記録
 
 | ID | 日付 | 発見元 | 対象 | 内容 | 範囲外とした理由 | 状態 |
 | --- | --- | --- | --- | --- | --- | --- |
-`;
+`,
+		`# Out-of-scope problems
+
+A record of bugs and improvement ideas found along the way that are not required to complete the request. Write them here without fixing them, and decide later whether to act on them.
+
+## How to fill this in
+
+- One item per row, appended to the end of the list. Do not rewrite existing rows (update statuses in a separate commit).
+- ID is \`OOS-<number>\`. Date is the day it was recorded (YYYY-MM-DD).
+- Source: \`review-loop <Run ID> <finding ID>\` for a finding from a reviewer (Codex, agy), or \`review-loop <Run ID> self\` for something you found yourself during the loop.
+- Location is the file and line (\`path:line\`). Status is one of "open", "done" or "declined".
+
+## List
+
+| ID | Date | Source | Location | Description | Why it is out of scope | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+`,
+	);

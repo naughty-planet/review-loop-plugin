@@ -5,7 +5,8 @@
  */
 import type { Disposition } from './dispositions';
 import { DISPOSITION_LABELS } from './dispositions';
-import { type Language, LANGUAGE_LABELS, REVIEWER_LABELS } from './config';
+import { LANGUAGE_LABELS, REVIEWER_LABELS } from './config';
+import type { Language } from './i18n';
 import type { ReviewFinding } from './review-result';
 
 export type PreviousRoundEntry = {

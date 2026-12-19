@@ -8,22 +8,21 @@
 import * as v from 'valibot';
 import { REVIEWER_IDS, REVIEWER_LABELS, type ReviewerId } from './config';
 import { ObjectNameSchema } from './state';
+import { localizedRecord, t } from './i18n';
 
 export const REVIEW_VERDICTS = ['approve', 'needs_attention'] as const;
 export const FINDING_SEVERITIES = ['critical', 'important', 'minor'] as const;
 export const FINDING_SCOPES = ['change', 'pre_existing'] as const;
 export const EVIDENCE_KINDS = ['source', 'measured', 'inferred'] as const;
 
-export const SCOPE_LABELS: Record<(typeof FINDING_SCOPES)[number], string> = {
-	change: '今回の変更',
-	pre_existing: '変更前からの問題',
-};
-export const EVIDENCE_LABELS: Record<(typeof EVIDENCE_KINDS)[number], string> =
-	{
-		source: 'ソース確認',
-		measured: '実測',
-		inferred: '推測',
-	};
+export const SCOPE_LABELS = localizedRecord<(typeof FINDING_SCOPES)[number]>(
+	{ change: '今回の変更', pre_existing: '変更前からの問題' },
+	{ change: 'this change', pre_existing: 'pre-existing problem' },
+);
+export const EVIDENCE_LABELS = localizedRecord<(typeof EVIDENCE_KINDS)[number]>(
+	{ source: 'ソース確認', measured: '実測', inferred: '推測' },
+	{ source: 'read in the source', measured: 'measured', inferred: 'inferred' },
+);
 
 /** 削除行への指摘や新規ファイル全体への指摘で 0 を許す */
 const LineNumberSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
@@ -188,7 +187,7 @@ export const countBySeverity = (
 });
 
 const listOrNone = (items: readonly string[]): string[] =>
-	items.length === 0 ? ['- なし'] : items.map((item) => `- ${item}`);
+	items.length === 0 ? [t('- なし', '- none')] : items.map((item) => `- ${item}`);
 
 const reviewerLabel = (id: ReviewerId): string => REVIEWER_LABELS[id];
 
@@ -197,36 +196,57 @@ export const renderReviewResult = (result: ReviewResult): string => {
 	const counts = countBySeverity(result.findings);
 	const multiple = result.reviews.length > 1;
 	const lines: string[] = [
-		`## レビュー結果（Run ${result.runId} / ラウンド ${result.round}）`,
-		`- 判定: ${result.verdict}（所見 ${result.findings.length} 件: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor}）`,
+		t(
+			`## レビュー結果（Run ${result.runId} / ラウンド ${result.round}）`,
+			`## Review result (Run ${result.runId} / round ${result.round})`,
+		),
+		t(
+			`- 判定: ${result.verdict}（所見 ${result.findings.length} 件: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor}）`,
+			`- Verdict: ${result.verdict} (findings ${result.findings.length}: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor})`,
+		),
 	];
 	for (const review of result.reviews) {
 		lines.push(
-			`- ${reviewerLabel(review.reviewer)}: ${review.verdict}（所見 ${review.findingCount} 件 / モデル ${review.model ?? '既定'} / effort ${review.effort ?? '既定'}）`,
-			`  - 要約: ${review.summary}`,
+			t(
+				`- ${reviewerLabel(review.reviewer)}: ${review.verdict}（所見 ${review.findingCount} 件 / モデル ${review.model ?? '既定'} / effort ${review.effort ?? '既定'}）`,
+				`- ${reviewerLabel(review.reviewer)}: ${review.verdict} (findings ${review.findingCount} / model ${review.model ?? 'default'} / effort ${review.effort ?? 'default'})`,
+			),
+			t(`  - 要約: ${review.summary}`, `  - Summary: ${review.summary}`),
 		);
 	}
 	if (result.findings.length > 0) {
-		lines.push('', '### 所見');
+		lines.push('', t('### 所見', '### Findings'));
 		if (multiple) {
 			lines.push(
 				'',
-				'複数のレビュアーの所見を 1 つの一覧にしている。「同じ箇所」は別のレビュアーが同じファイルのほぼ同じ行に出した所見で、同じ問題かどうかは現物で判断する（同じ問題なら同じ判定にし、メモに相手の ID を書く）。',
+				t(
+					'複数のレビュアーの所見を 1 つの一覧にしている。「同じ箇所」は別のレビュアーが同じファイルのほぼ同じ行に出した所見で、同じ問題かどうかは現物で判断する（同じ問題なら同じ判定にし、メモに相手の ID を書く）。',
+					'Findings from all reviewers are in one list. "Same place" marks a finding that another reviewer reported on nearly the same lines of the same file. Check the actual code to decide whether it is the same problem (if so, give both the same disposition and put the other ID in the note).',
+				),
 			);
 		}
 		for (const finding of result.findings) {
 			const overlapping = findOverlappingFindings(finding, result.findings);
 			lines.push(
 				'',
-				`#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? `（${reviewerLabel(finding.reviewer)}）` : ''}`,
-				`- 対象: ${finding.file}:${finding.line_start}-${finding.line_end}（${SCOPE_LABELS[finding.scope]}）`,
-				`- 内容: ${finding.body}`,
-				`- 推奨: ${finding.recommendation || 'なし'}`,
-				`- 根拠の出所: ${EVIDENCE_LABELS[finding.evidence]}`,
+				t(
+					`#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? `（${reviewerLabel(finding.reviewer)}）` : ''}`,
+					`#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? ` (${reviewerLabel(finding.reviewer)})` : ''}`,
+				),
+				t(
+					`- 対象: ${finding.file}:${finding.line_start}-${finding.line_end}（${SCOPE_LABELS[finding.scope]}）`,
+					`- Location: ${finding.file}:${finding.line_start}-${finding.line_end} (${SCOPE_LABELS[finding.scope]})`,
+				),
+				t(`- 内容: ${finding.body}`, `- Details: ${finding.body}`),
+				t(`- 推奨: ${finding.recommendation || 'なし'}`, `- Recommendation: ${finding.recommendation || 'none'}`),
+				t(`- 根拠の出所: ${EVIDENCE_LABELS[finding.evidence]}`, `- Evidence: ${EVIDENCE_LABELS[finding.evidence]}`),
 			);
 			if (overlapping.length > 0) {
 				lines.push(
-					`- 同じ箇所: ${overlapping.map((other) => `${other.id}（${reviewerLabel(other.reviewer)}）`).join('、')}`,
+					t(
+						`- 同じ箇所: ${overlapping.map((other) => `${other.id}（${reviewerLabel(other.reviewer)}）`).join('、')}`,
+						`- Same place: ${overlapping.map((other) => `${other.id} (${reviewerLabel(other.reviewer)})`).join(', ')}`,
+					),
 				);
 			}
 		}
@@ -235,10 +255,10 @@ export const renderReviewResult = (result: ReviewResult): string => {
 		const label = reviewerLabel(review.reviewer);
 		lines.push(
 			'',
-			`### ${label} が実行したテスト`,
+			t(`### ${label} が実行したテスト`, `### Tests run by ${label}`),
 			...listOrNone(review.testsRun),
 			'',
-			`### ${label} が確認できなかったこと`,
+			t(`### ${label} が確認できなかったこと`, `### What ${label} could not verify`),
 			...listOrNone(review.unverified),
 		);
 	}

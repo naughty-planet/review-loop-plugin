@@ -1,7 +1,7 @@
 ---
 name: review-loop
-description: 実装の完了後に、依頼書の作成 → Codex・agy（Antigravity CLI）によるレビュー → 所見の精査と修正 → 差分のみの再レビューを、対応すべき指摘が無くなるまで往復させ、コミットメッセージの作成とコミットの確認（設定により自動コミット）まで行う。「レビューループで」「Codex とレビューを往復して」「Gemini にもレビューさせて」などの依頼と /review-loop で使う。レビュー 1 回だけの依頼には使わない。
-argument-hint: "[--auto-commit] [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--language <ja|en>] <実装依頼または対象の説明>"
+description: Runs the whole review cycle after an implementation. Writes a review request, has Codex and/or agy (Antigravity CLI, e.g. Gemini) review it, triages and fixes the findings, and re-reviews only the diff until no findings need action, then writes the commit message and asks for confirmation to commit (or commits automatically if configured). Use for requests such as "use the review loop", "go back and forth with Codex on reviews", "have Gemini review it too", 「レビューループで」「Codex とレビューを往復して」「Gemini にもレビューさせて」, and for /review-loop. Do not use for a request for a single review.
+argument-hint: "[--auto-commit] [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--language <ja|en>] <what to implement, or the target>"
 allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/dist/*)
 ---
 
@@ -35,7 +35,7 @@ allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/dist/*)
 | `codex.model` / `codex.reasoningEffort` | `null` | Codex のモデルと effort。`null` は Codex の既定（トップレベルの `model` / `reasoningEffort` も同じ意味） |
 | `agy.model` / `agy.effort` | `null` | agy のモデル（`agy models` の ID）と effort（`low`〜`max`）。`null` は agy の既定 |
 | `agy.allowRules` | `[]` | agy へレビューの回だけ渡す MCP の許可ルール（`mcp(サーバー/ツール)` か `mcp(サーバー/*)`）。足すかどうかは依頼者が決める |
-| `language` | `"ja"` | 依頼書・所見・対応表の note・依頼者への報告を書く言語。`"ja"`（日本語）/ `"en"`（英語） |
+| `language` | `"ja"` | 依頼書・所見・対応表の note・依頼者への報告と、script の出力の言語。`"ja"`（日本語）/ `"en"`（英語） |
 | `maxRounds` | `5` | レビューを出す回数の上限 |
 | `autoCommit` | `false` | `true` なら確認を挟まずにコミットする |
 | `timeoutMinutes` | `30` | 1 回のレビューの打ち切り時間（レビュアーごと） |
@@ -46,7 +46,7 @@ allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/dist/*)
 
 ### 言語
 
-`start-run.mjs` の出力の「言語」に従い、依頼書・対応表の note・`pause-run.mjs` の `--reason`・範囲外の記録先への追記・依頼者への報告と質問（`AskUserQuestion` の選択肢を含む）をその言語で書く。script の出力は設定によらず日本語なので、英語の Run で依頼者に見せるときは内容を英語で伝える。コードとコメントは規約ファイルと既存のコードに、コミットメッセージは「コミットメッセージの書き方」に従う（この設定では変わらない）。
+`start-run.mjs` の出力の「言語」（英語の Run では Language）に従い、依頼書・対応表の note・`pause-run.mjs` の `--reason`・範囲外の記録先への追記・依頼者への報告と質問（`AskUserQuestion` の選択肢を含む）をその言語で書く。script の出力も同じ言語になる。依頼文に `--language` が無く設定ファイルにも `language` が無いときに、依頼者が英語で話していれば、`start-run.mjs` に `--language en` を付ける。コードとコメントは規約ファイルと既存のコードに、コミットメッセージは「コミットメッセージの書き方」に従う（この設定では変わらない）。
 
 ## 手順
 
@@ -130,7 +130,7 @@ bun ${CLAUDE_PLUGIN_ROOT}/dist/record-dispositions.mjs --run <run>
 
 1. 下の「コミットメッセージの書き方」に従ってメッセージを書き、`.tmp/review-loop/<run>/commit-message.txt` に保存する。
 2. `bun ${CLAUDE_PLUGIN_ROOT}/dist/finish-run.mjs --run <run>` を実行する。script はレビュー済みのスナップショットと作業ツリーが同じことを確かめ、メッセージ・変更ファイル・差分の統計を出して工程を `awaiting_confirmation` にする。レビュー後の変更が範囲外の記録先の末尾への追記だけ（レビュー済みの本文をそのまま先頭に残す）なら通す。それ以外の変更（他のファイル、記録の削除や既存行の書き換え）があれば拒否されるので、`request-review.mjs` で変更分を再レビューしてからやり直す（完了準備・確認待ちからも依頼できる）。
-3. autoCommit が false（既定）: 出力（コミットメッセージ・変更ファイル・差分の統計）を応答の本文に載せて依頼者に見せ、承認を得てから `--commit` を付けて再実行する。承認は文章で尋ねず、選択肢で取る。`AskUserQuestion` を使い、選択肢は「コミットする」と「コミットしない」の 2 つにする（メッセージの修正などの指示は自動で付く自由記述の欄で受ける）。「コミットする」が選ばれたら `--commit` を実行し、「コミットしない」なら確認待ちのまま止めて指示を待つ。選択肢を出せる道具が無い環境では文章で尋ね、承認を待つ間はターンを終えてよい。autoCommit が true: そのまま `--commit` を付けて実行する。
+3. autoCommit が false（既定）: 出力（コミットメッセージ・変更ファイル・差分の統計）を応答の本文に載せて依頼者に見せ、承認を得てから `--commit` を付けて再実行する。承認は文章で尋ねず、選択肢で取る。`AskUserQuestion` を使い、選択肢は「コミットする」と「コミットしない」（英語なら Commit と Don't commit）の 2 つにする（メッセージの修正などの指示は自動で付く自由記述の欄で受ける）。「コミットする」が選ばれたら `--commit` を実行し、「コミットしない」なら確認待ちのまま止めて指示を待つ。選択肢を出せる道具が無い環境では文章で尋ね、承認を待つ間はターンを終えてよい。autoCommit が true: そのまま `--commit` を付けて実行する。
 4. `--commit` は `git add -A` → index の内容とレビュー済みのツリーの照合（`git add -f` 済みの無視ファイルなど、スナップショットに無い内容があれば中止）→ `git commit -F` を行う。リポジトリの git フック（pre-commit など）はそのまま走るので、失敗したら出力を見て直し、変更があれば再レビューしてからやり直す。`checkPushAfterCommit` が true なら、出力にある push の確認結果まで報告する。
 
 ### 7. 後片付け

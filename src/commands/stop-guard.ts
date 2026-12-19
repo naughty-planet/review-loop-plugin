@@ -21,6 +21,7 @@ import {
 	workspaceFor,
 } from '../lib/state';
 import { errorMessage, scriptCommand } from '../lib/util';
+import { setLanguage, t } from '../lib/i18n';
 
 export const STALE_RUN_MS = 24 * 60 * 60 * 1000;
 
@@ -68,15 +69,30 @@ export const renderNextStep = (state: RunState): string => {
 	const run = state.runId;
 	switch (state.phase) {
 		case 'implementing':
-			return `実装とテストを終えたら、write-review-request スキルを --out ${runFileDisplayPath(run, roundFileName(1, 'request.md'))} で実行し、${scriptCommand('request-review')} --run ${run} をバックグラウンドで実行する`;
+			return t(
+				`実装とテストを終えたら、write-review-request スキルを --out ${runFileDisplayPath(run, roundFileName(1, 'request.md'))} --language ${state.config.language} で実行し、${scriptCommand('request-review')} --run ${run} をバックグラウンドで実行する`,
+				`once the implementation and tests are done, run the write-review-request skill with --out ${runFileDisplayPath(run, roundFileName(1, 'request.md'))} --language ${state.config.language}, then run ${scriptCommand('request-review')} --run ${run} in the background`,
+			);
 		case 'reviewing':
-			return `request-review の完了を待つ。失敗していれば ${runFileDisplayPath(run, roundFileName(state.round + 1, '<レビュアー>.log'))} を見て、同じコマンドで再実行するか依頼者に報告する`;
+			return t(
+				`request-review の完了を待つ。失敗していれば ${runFileDisplayPath(run, roundFileName(state.round + 1, '<レビュアー>.log'))} を見て、同じコマンドで再実行するか依頼者に報告する`,
+				`wait for request-review to finish. If it failed, look at ${runFileDisplayPath(run, roundFileName(state.round + 1, '<reviewer>.log'))}, then rerun the same command or report to the user`,
+			);
 		case 'triaging':
-			return `所見を現物で検証して対応表 ${runFileDisplayPath(run, roundFileName(state.round, 'dispositions.json'))} を書き、${scriptCommand('record-dispositions')} --run ${run} を実行する`;
+			return t(
+				`所見を現物で検証して対応表 ${runFileDisplayPath(run, roundFileName(state.round, 'dispositions.json'))} を書き、${scriptCommand('record-dispositions')} --run ${run} を実行する`,
+				`check the findings against the actual code, write the disposition table ${runFileDisplayPath(run, roundFileName(state.round, 'dispositions.json'))}, and run ${scriptCommand('record-dispositions')} --run ${run}`,
+			);
 		case 'fixing':
-			return `addressed の所見を修正してテストを通し、${scriptCommand('request-review')} --run ${run} を再実行する（ラウンド ${state.round + 1}）`;
+			return t(
+				`addressed の所見を修正してテストを通し、${scriptCommand('request-review')} --run ${run} を再実行する（ラウンド ${state.round + 1}）`,
+				`fix the addressed findings, get the tests to pass, and rerun ${scriptCommand('request-review')} --run ${run} (round ${state.round + 1})`,
+			);
 		case 'ready_to_finish':
-			return `review-loop スキルの「コミットメッセージの書き方」に従って ${runFileDisplayPath(run, 'commit-message.txt')} に書き、${scriptCommand('finish-run')} --run ${run} を実行する`;
+			return t(
+				`review-loop スキルの「コミットメッセージの書き方」に従って ${runFileDisplayPath(run, 'commit-message.txt')} に書き、${scriptCommand('finish-run')} --run ${run} を実行する`,
+				`write the commit message to ${runFileDisplayPath(run, 'commit-message.txt')} following the "コミットメッセージの書き方" (how to write commit messages) section of the review-loop skill, and run ${scriptCommand('finish-run')} --run ${run}`,
+			);
 		default:
 			return '';
 	}
@@ -98,18 +114,28 @@ export const decideStopGuard = (input: {
 	if (!state) {
 		return { block: false, note: null };
 	}
+	setLanguage(state.config.language);
 	if (input.context.backgroundTaskRunning) {
 		return {
 			block: false,
-			note: `review-loop Run ${state.runId} は「${PHASE_LABELS[state.phase]}」。バックグラウンドのコマンドが動いているので待ちます`,
+			note: t(
+				`review-loop Run ${state.runId} は「${PHASE_LABELS[state.phase]}」。バックグラウンドのコマンドが動いているので待ちます`,
+				`review-loop Run ${state.runId}: ${PHASE_LABELS[state.phase]}. Waiting because a background command is running`,
+			),
 		};
 	}
 	return {
 		block: true,
 		reason: [
-			`review-loop の Run ${state.runId} が「${PHASE_LABELS[state.phase]}」（${state.phase}）のままです。ループを続けてください。`,
-			`次の工程: ${renderNextStep(state)}`,
-			`依頼者に質問して止まる必要があるときは ${scriptCommand('pause-run')} --run ${state.runId}、中止するときは ${scriptCommand('finish-run')} --run ${state.runId} --abort を実行してから終えてください。`,
+			t(
+				`review-loop の Run ${state.runId} が「${PHASE_LABELS[state.phase]}」（${state.phase}）のままです。ループを続けてください。`,
+				`review-loop Run ${state.runId} is not finished: ${PHASE_LABELS[state.phase]} (${state.phase}). Continue the loop.`,
+			),
+			t(`次の工程: ${renderNextStep(state)}`, `Next step: ${renderNextStep(state)}`),
+			t(
+				`依頼者に質問して止まる必要があるときは ${scriptCommand('pause-run')} --run ${state.runId}、中止するときは ${scriptCommand('finish-run')} --run ${state.runId} --abort を実行してから終えてください。`,
+				`If you need to stop to ask the user something, run ${scriptCommand('pause-run')} --run ${state.runId} before ending the turn. To abort, run ${scriptCommand('finish-run')} --run ${state.runId} --abort first.`,
+			),
 		].join('\n'),
 	};
 };
@@ -131,7 +157,10 @@ export const main = async (): Promise<void> => {
 		hookInput = text.trim() === '' ? {} : JSON.parse(text);
 	} catch (error) {
 		console.error(
-			`stop-guard: フックの入力を読めません: ${errorMessage(error)}`,
+			t(
+				`stop-guard: フックの入力を読めません: ${errorMessage(error)}`,
+				`stop-guard: cannot read the hook input: ${errorMessage(error)}`,
+			),
 		);
 	}
 	const context = readHookContext(hookInput);

@@ -1,4 +1,4 @@
 import { main } from '../commands/cleanup-run-files';
-import { runMain } from '../lib/util';
+import { runMain } from '../lib/run-main';
 
-await runMain(() => main(process.argv.slice(2)));
+await runMain(main);

@@ -41,9 +41,10 @@ import {
 	parsePositiveInteger,
 	scriptCommand,
 } from '../lib/util';
+import { t } from '../lib/i18n';
 
 const usage = (): string =>
-	`Usage: ${scriptCommand('start-run')} --task "<一言>" [--reviewers <codex,agy>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--language <ja|en>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]`;
+	`Usage: ${scriptCommand('start-run')} --task "<${t('一言', 'summary')}>" [--reviewers <codex,agy>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--language <ja|en>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]`;
 
 export const buildInitialState = (input: {
 	runId: string;
@@ -111,16 +112,25 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	// 読めない状態ファイルを無視して始めると、進行中の Run を見落として二重に始めてしまう
 	if (invalid.length > 0) {
 		throw new Error(
-			`読めない状態ファイルがあります（${invalid.join(', ')}）。ファイルを直すか退避してから開始してください`,
+			t(
+				`読めない状態ファイルがあります（${invalid.join(', ')}）。ファイルを直すか退避してから開始してください`,
+				`Some state files cannot be read (${invalid.join(', ')}). Fix or move them before starting`,
+			),
 		);
 	}
 	const active = findActiveRuns(states);
 	if (active.length > 0) {
 		const list = active
-			.map((state) => `${state.runId}（${PHASE_LABELS[state.phase]}）`)
+			.map((state) => t(
+				`${state.runId}（${PHASE_LABELS[state.phase]}）`,
+				`${state.runId} (${PHASE_LABELS[state.phase]})`,
+			))
 			.join(', ');
 		throw new Error(
-			`進行中の Run があります: ${list}。先に ${scriptCommand('finish-run')} --run <run-id> --abort で中止するか、完了させてください`,
+			t(
+				`進行中の Run があります: ${list}。先に ${scriptCommand('finish-run')} --run <run-id> --abort で中止するか、完了させてください`,
+				`A Run is already in progress: ${list}. Finish it first, or abort it with ${scriptCommand('finish-run')} --run <run-id> --abort`,
+			),
 		);
 	}
 
@@ -130,7 +140,10 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	// 作業用ファイルがスナップショットに入ると、毎ラウンドの差分とコミットに紛れ込む
 	if (!(await isIgnored(git, `${WORK_DIR_RELATIVE}/${STATE_FILE_NAME}`))) {
 		throw new Error(
-			`${WORK_DIR_RELATIVE} が git に無視されていません（${WORK_DIR_RELATIVE}/.gitignore が否定パターンなどで打ち消されていないか確かめてください）`,
+			t(
+				`${WORK_DIR_RELATIVE} が git に無視されていません（${WORK_DIR_RELATIVE}/.gitignore が否定パターンなどで打ち消されていないか確かめてください）`,
+				`${WORK_DIR_RELATIVE} is not ignored by git (check whether something such as a negated pattern overrides ${WORK_DIR_RELATIVE}/.gitignore)`,
+			),
 		);
 	}
 	const now = new Date();
@@ -149,20 +162,35 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const status = await getStatusShort(git);
 
 	const lines = [
-		`review-loop Run ${state.runId} を開始しました（${runFileDisplayPath(state.runId, STATE_FILE_NAME)}）`,
+		t(
+			`review-loop Run ${state.runId} を開始しました（${runFileDisplayPath(state.runId, STATE_FILE_NAME)}）`,
+			`Started review-loop Run ${state.runId} (${runFileDisplayPath(state.runId, STATE_FILE_NAME)})`,
+		),
 		...describeConfig(config),
-		`- セッション: ${state.sessionId ?? '不明（どのセッションの Stop フックも見張る）'}`,
+		t(
+			`- セッション: ${state.sessionId ?? '不明（どのセッションの Stop フックも見張る）'}`,
+			`- Session: ${state.sessionId ?? 'unknown (the Stop hook of every session watches this Run)'}`,
+		),
 	];
 	if (status !== '') {
 		lines.push(
-			'- 注意: 開始時点で未コミットの変更があります。これらもレビューとコミットに含まれます。依頼と無関係なら先に退避するか依頼者に確認してください。',
+			t(
+				'- 注意: 開始時点で未コミットの変更があります。これらもレビューとコミットに含まれます。依頼と無関係なら先に退避するか依頼者に確認してください。',
+				'- Warning: there were uncommitted changes at the start. They will be included in the review and the commit. If they are unrelated to the request, move them away first or check with the user.',
+			),
 			...status.split('\n').map((line) => `    ${line}`),
 		);
 	}
 	lines.push(
-		'- 次の工程: 実装とテストを終えたら',
-		`  1. write-review-request スキルを --out ${runFileDisplayPath(state.runId, roundFileName(1, 'request.md'))} --language ${config.language} で実行する`,
-		`  2. ${scriptCommand('request-review')} --run ${state.runId} をバックグラウンドで実行し、完了を待つ`,
+		t('- 次の工程: 実装とテストを終えたら', '- Next step: once the implementation and tests are done'),
+		t(
+			`  1. write-review-request スキルを --out ${runFileDisplayPath(state.runId, roundFileName(1, 'request.md'))} --language ${config.language} で実行する`,
+			`  1. Run the write-review-request skill with --out ${runFileDisplayPath(state.runId, roundFileName(1, 'request.md'))} --language ${config.language}`,
+		),
+		t(
+			`  2. ${scriptCommand('request-review')} --run ${state.runId} をバックグラウンドで実行し、完了を待つ`,
+			`  2. Run ${scriptCommand('request-review')} --run ${state.runId} in the background and wait for it to finish`,
+		),
 	);
 	console.log(lines.join('\n'));
 };

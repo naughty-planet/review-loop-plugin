@@ -11,6 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from './process';
+import { t } from './i18n';
 
 /**
  * 呼び出し元（git のフックなど）から受け継ぐと、cwd ではなく別のリポジトリ・index を操作してしまう環境変数。
@@ -74,7 +75,10 @@ export const runGitOrThrow = async (
 	const result = await git(args, env);
 	if (result.exitCode !== 0) {
 		throw new Error(
-			`git ${args.join(' ')} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+			t(
+				`git ${args.join(' ')} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+				`git ${args.join(' ')} failed (exit ${result.exitCode}): ${result.stderr.trim()}`,
+			),
 		);
 	}
 	return result.stdout;
@@ -113,7 +117,10 @@ export const hasDiff = async (
 	if (result.exitCode === 0) return false;
 	if (result.exitCode === 1) return true;
 	throw new Error(
-		`git diff --quiet ${from} ${to} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+		t(
+			`git diff --quiet ${from} ${to} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+			`git diff --quiet ${from} ${to} failed (exit ${result.exitCode}): ${result.stderr.trim()}`,
+		),
 	);
 };
 
@@ -165,7 +172,10 @@ export const readTreeFile = async (
 	if (result.exitCode === 0) return result.stdout;
 	if (result.exitCode === 128) return null;
 	throw new Error(
-		`git cat-file blob ${tree}:${path} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+		t(
+			`git cat-file blob ${tree}:${path} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+			`git cat-file blob ${tree}:${path} failed (exit ${result.exitCode}): ${result.stderr.trim()}`,
+		),
 	);
 };
 
@@ -175,6 +185,9 @@ export const isIgnored = async (git: RunGit, path: string): Promise<boolean> => 
 	if (result.exitCode === 0) return true;
 	if (result.exitCode === 1) return false;
 	throw new Error(
-		`git check-ignore ${path} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+		t(
+			`git check-ignore ${path} が失敗しました（exit ${result.exitCode}）: ${result.stderr.trim()}`,
+			`git check-ignore ${path} failed (exit ${result.exitCode}): ${result.stderr.trim()}`,
+		),
 	);
 };

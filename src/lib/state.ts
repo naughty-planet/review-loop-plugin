@@ -16,8 +16,6 @@ import {
 	AGY_EFFORTS,
 	AgyAllowRuleSchema,
 	type AgyEffort,
-	LANGUAGES,
-	type Language,
 	migrateStoredConfig,
 	REASONING_EFFORTS,
 	REVIEWER_IDS,
@@ -28,6 +26,7 @@ import {
 import { isNotFoundError, readTextIfExists, writeJson, writeText } from './fs';
 import { findRepoRoot } from './git';
 import { formatIssues, parseJsonWith, scriptCommand } from './util';
+import { LANGUAGES, type Language, localizedRecord, setLanguage, t } from './i18n';
 
 /** 作業用ファイルの置き場所（リポジトリルートからの相対） */
 export const WORK_DIR_RELATIVE = '.tmp/review-loop';
@@ -49,7 +48,7 @@ export const RUN_PHASES = [
 ] as const;
 export type RunPhase = (typeof RUN_PHASES)[number];
 
-export const PHASE_LABELS: Record<RunPhase, string> = {
+export const PHASE_LABELS = localizedRecord<RunPhase>({
 	implementing: '実装中',
 	reviewing: 'レビュー待ち',
 	triaging: '所見の精査待ち',
@@ -60,7 +59,18 @@ export const PHASE_LABELS: Record<RunPhase, string> = {
 	max_rounds: 'ラウンド上限に到達',
 	done: '完了',
 	aborted: '中止',
-};
+}, {
+	implementing: 'implementing',
+	reviewing: 'waiting for the review',
+	triaging: 'waiting for triage of the findings',
+	fixing: 'fixing the findings',
+	ready_to_finish: 'ready to prepare the commit',
+	awaiting_confirmation: 'waiting for commit confirmation',
+	review_failed: 'review failed',
+	max_rounds: 'round limit reached',
+	done: 'done',
+	aborted: 'aborted',
+});
 
 /** LLM がターンを終えてよい工程。依頼者の判断待ちか、Run が終わっている */
 export const STOPPABLE_PHASES: ReadonlySet<RunPhase> = new Set<RunPhase>([
@@ -186,14 +196,17 @@ export const readRunState = async (
 	workDir: string,
 ): Promise<RunState> => {
 	if (!RUN_ID_PATTERN.test(runId)) {
-		throw new Error(`Run ID の形式が不正です（YYYY-MM-DD.HHmmss）: ${runId}`);
+		throw new Error(t(
+			`Run ID の形式が不正です（YYYY-MM-DD.HHmmss）: ${runId}`,
+			`Invalid Run ID (expected YYYY-MM-DD.HHmmss): ${runId}`,
+		));
 	}
 	const text = await readTextIfExists(
 		runFilePath(workDir, runId, STATE_FILE_NAME),
 	);
 	const display = runFileDisplayPath(runId, STATE_FILE_NAME);
 	if (text === null) {
-		throw new Error(`Run ${runId} の状態ファイルがありません: ${display}`);
+		throw new Error(t(`Run ${runId} の状態ファイルがありません: ${display}`, `Run ${runId} has no state file: ${display}`));
 	}
 	return parseJsonWith(RunStateSchema, text, display);
 };
@@ -245,7 +258,7 @@ export const listRunStates = async (
 		if (text === null) continue;
 		try {
 			const state = parseJsonWith(RunStateSchema, text, path);
-			if (state.runId !== entry.name) throw new Error('Run ID の不一致');
+			if (state.runId !== entry.name) throw new Error(t('Run ID の不一致', 'Run ID mismatch'));
 			listing.states.push(state);
 		} catch {
 			listing.invalid.push(runFileDisplayPath(entry.name, STATE_FILE_NAME));
@@ -259,7 +272,7 @@ export const findActiveRuns = (states: readonly RunState[]): RunState[] =>
 	states.filter((state) => !TERMINAL_PHASES.has(state.phase));
 
 /** `--run` が無ければ進行中の Run が 1 つだけのときにそれを使う */
-export const resolveRunState = async (
+const findRunState = async (
 	runId: string | undefined,
 	workDir: string,
 ): Promise<RunState> => {
@@ -269,7 +282,10 @@ export const resolveRunState = async (
 	const { states, invalid } = await listRunStates(workDir);
 	if (invalid.length > 0) {
 		throw new Error(
-			`読めない状態ファイルがあります（${invalid.join(', ')}）。進行中の Run を見落とさないよう、--run <run-id> を明示するか、ファイルを直すか退避してください`,
+			t(
+				`読めない状態ファイルがあります（${invalid.join(', ')}）。進行中の Run を見落とさないよう、--run <run-id> を明示するか、ファイルを直すか退避してください`,
+				`Some state files cannot be read (${invalid.join(', ')}). To avoid missing a Run in progress, pass --run <run-id>, or fix or move the files`,
+			),
 		);
 	}
 	const active = findActiveRuns(states);
@@ -279,12 +295,28 @@ export const resolveRunState = async (
 	}
 	if (active.length === 0) {
 		throw new Error(
-			`進行中の Run がありません。${scriptCommand('start-run')} で開始するか、--run <run-id> を指定してください`,
+			t(
+				`進行中の Run がありません。${scriptCommand('start-run')} で開始するか、--run <run-id> を指定してください`,
+				`No Run is in progress. Start one with ${scriptCommand('start-run')}, or pass --run <run-id>`,
+			),
 		);
 	}
 	throw new Error(
-		`進行中の Run が複数あります（${active.map((state) => state.runId).join(', ')}）。--run <run-id> で指定してください`,
+		t(
+			`進行中の Run が複数あります（${active.map((state) => state.runId).join(', ')}）。--run <run-id> で指定してください`,
+			`More than one Run is in progress (${active.map((state) => state.runId).join(', ')}). Choose one with --run <run-id>`,
+		),
 	);
+};
+
+/** 対象の Run を決め、以降の出力の言語をその Run の設定に合わせる */
+export const resolveRunState = async (
+	runId: string | undefined,
+	workDir: string,
+): Promise<RunState> => {
+	const state = await findRunState(runId, workDir);
+	setLanguage(state.config.language);
+	return state;
 };
 
 const parsePicklistFlag = <const T extends readonly string[]>(
@@ -295,7 +327,10 @@ const parsePicklistFlag = <const T extends readonly string[]>(
 	if (value === undefined) return undefined;
 	if (!options.includes(value)) {
 		throw new Error(
-			`${flag} は ${options.join(' | ')} のいずれかで指定してください: ${value}`,
+			t(
+				`${flag} は ${options.join(' | ')} のいずれかで指定してください: ${value}`,
+				`${flag} must be one of ${options.join(' | ')}: ${value}`,
+			),
 		);
 	}
 	return value;
@@ -330,11 +365,14 @@ export const parseAgyAllowRules = (
 		.split(',')
 		.map((item) => item.trim())
 		.filter((item) => item !== '');
-	if (rules.length === 0) throw new Error(`${flag} が空です`);
+	if (rules.length === 0) throw new Error(t(`${flag} が空です`, `${flag} is empty`));
 	for (const rule of rules) {
 		const parsed = v.safeParse(AgyAllowRuleSchema, rule);
 		if (!parsed.success) {
-			throw new Error(`${flag} の ${rule} が不正です: ${formatIssues(parsed.issues)}`);
+			throw new Error(t(
+				`${flag} の ${rule} が不正です: ${formatIssues(parsed.issues)}`,
+				`Invalid ${flag} value ${rule}: ${formatIssues(parsed.issues)}`,
+			));
 		}
 	}
 	return rules;
@@ -352,7 +390,7 @@ export const parseReviewerList = (
 		.filter((item) => item !== '')
 		.map((item) => {
 			const id = parsePicklistFlag(REVIEWER_IDS, item, flag);
-			if (id === undefined) throw new Error(`${flag} が空です`);
+			if (id === undefined) throw new Error(t(`${flag} が空です`, `${flag} is empty`));
 			return id;
 		});
 };
@@ -364,7 +402,10 @@ export const resolveWorkspace = async (
 	const root = await findRepoRoot(cwd);
 	if (root === null) {
 		throw new Error(
-			`git リポジトリの中で実行してください（現在のディレクトリ: ${cwd}）`,
+			t(
+				`git リポジトリの中で実行してください（現在のディレクトリ: ${cwd}）`,
+				`Run this inside a git repository (current directory: ${cwd})`,
+			),
 		);
 	}
 	return workspaceFor(root);

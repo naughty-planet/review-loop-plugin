@@ -1,6 +1,6 @@
 ---
 name: perform-code-review
-description: レビュアー側の手順。依頼書とレビュー対象（コミット範囲・ツリー スナップショット・作業ツリー）を受け取り、読み取り専用で変更を精査して、重大度と根拠の出所を付けた所見を返す。人やサブエージェントからのレビュー依頼に使う。review-loop では、この本文がレビュアー（Codex・agy）へのレビュー依頼に埋め込まれる。依頼書の作成は write-review-request。
+description: The reviewer's procedure. Takes a review request and a target (commit range, tree snapshot or working tree), examines the change read-only, and returns findings with a severity and the source of the evidence. Use for review requests from a person or a subagent (「この変更をレビューして」). In review-loop, this body is embedded in the request sent to the reviewers (Codex, agy). To write a review request, use write-review-request.
 ---
 
 # Perform Code Review

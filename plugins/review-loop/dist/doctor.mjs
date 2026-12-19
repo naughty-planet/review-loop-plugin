@@ -760,6 +760,26 @@ var writeText = async (path, text) => {
 var writeJson = (path, data) => writeText(path, `${JSON.stringify(data, null, "\t")}
 `);
 
+// src/lib/i18n.ts
+var LANGUAGES = ["ja", "en"];
+var DEFAULT_LANGUAGE = "ja";
+var current = DEFAULT_LANGUAGE;
+var setLanguage = (language) => {
+  current = language;
+};
+var isLanguage = (value) => LANGUAGES.includes(value);
+var t = (ja, en) => current === "en" ? en : ja;
+var localizedRecord = (ja, en) => {
+  const record = {};
+  for (const key of Object.keys(ja)) {
+    Object.defineProperty(record, key, {
+      enumerable: true,
+      get: () => t(ja[key], en[key])
+    });
+  }
+  return record;
+};
+
 // src/lib/util.ts
 import { dirname } from "path";
 var errorMessage = (error) => error instanceof Error ? error.message : String(error);
@@ -772,11 +792,11 @@ var parseJsonWith = (schema, text, label) => {
   try {
     data = JSON.parse(text);
   } catch (error) {
-    throw new Error(`${label} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`);
+    throw new Error(t(`${label} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot read ${label} as JSON: ${errorMessage(error)}`));
   }
   const result = safeParse(schema, data);
   if (!result.success) {
-    throw new Error(`${label} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`);
+    throw new Error(t(`${label} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`, `${label} is invalid: ${formatIssues(result.issues)}`));
   }
   return result.output;
 };
@@ -800,8 +820,9 @@ var parseFlags = (args, spec) => {
       continue;
     }
     if (!spec.valueFlags.includes(flag)) {
-      throw new Error(`${spec.usage}
-\u4E0D\u660E\u306A\u5F15\u6570: ${flag}`);
+      throw new Error(t(`${spec.usage}
+\u4E0D\u660E\u306A\u5F15\u6570: ${flag}`, `${spec.usage}
+Unknown argument: ${flag}`));
     }
     const value = args[index + 1];
     if (value === undefined || value.startsWith("--") || values.has(flag)) {
@@ -816,7 +837,7 @@ var parsePositiveInteger = (value, label) => {
   if (value === undefined)
     return;
   if (!/^\d+$/.test(value) || Number(value) < 1) {
-    throw new Error(`${label} \u306F 1 \u4EE5\u4E0A\u306E\u6574\u6570\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`);
+    throw new Error(t(`${label} \u306F 1 \u4EE5\u4E0A\u306E\u6574\u6570\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`, `${label} must be an integer of 1 or more: ${value}`));
   }
   return Number(value);
 };
@@ -827,15 +848,7 @@ var parseBooleanValue = (value, label) => {
     return true;
   if (value === "false")
     return false;
-  throw new Error(`${label} \u306F true \u304B false \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`);
-};
-var runMain = async (main) => {
-  try {
-    await main();
-  } catch (error) {
-    console.error(errorMessage(error));
-    process.exitCode = 1;
-  }
+  throw new Error(t(`${label} \u306F true \u304B false \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`, `${label} must be true or false: ${value}`));
 };
 
 // src/lib/config.ts
@@ -850,22 +863,18 @@ var REASONING_EFFORTS = [
   "xhigh"
 ];
 var AGY_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
-var LANGUAGES = ["ja", "en"];
-var LANGUAGE_LABELS = {
-  ja: "\u65E5\u672C\u8A9E",
-  en: "\u82F1\u8A9E\uFF08English\uFF09"
-};
+var LANGUAGE_LABELS = localizedRecord({ ja: "\u65E5\u672C\u8A9E", en: "\u82F1\u8A9E\uFF08English\uFF09" }, { ja: "Japanese", en: "English" });
 var DEFAULT_CONVENTION_FILES = [
   "AGENTS.md",
   "CLAUDE.md",
   ".claude/CLAUDE.md"
 ];
-var RepoRelativePathSchema = pipe(string(), minLength(1), check((path) => !path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes(".."), "\u30EA\u30DD\u30B8\u30C8\u30EA\u30EB\u30FC\u30C8\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u3001.. \u3092\u542B\u307E\u306A\u3044\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044"));
+var RepoRelativePathSchema = pipe(string(), minLength(1), check((path) => !path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes(".."), () => t("\u30EA\u30DD\u30B8\u30C8\u30EA\u30EB\u30FC\u30C8\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u3001.. \u3092\u542B\u307E\u306A\u3044\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044", "must be a path relative to the repository root, without ..")));
 var NonEmptyStringSchema = pipe(string(), minLength(1));
-var AgyReadPathSchema = pipe(string(), check((path) => path === "~" || path.startsWith("~/") || path.startsWith("/"), "\u7D76\u5BFE\u30D1\u30B9\u304B ~/ \u3067\u59CB\u307E\u308B\u30D1\u30B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044"), check((path) => !/[*()]/.test(path), "* \u3068\u62EC\u5F27\u306F\u4F7F\u3048\u307E\u305B\u3093\uFF08agy \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\u306B 1 \u3064\u306E\u5834\u6240\u3068\u3057\u3066\u6E21\u3057\u307E\u3059\uFF09"));
-var AgyLinkPathSchema = pipe(RepoRelativePathSchema, check((path) => path.split(/[\\/]/)[0] !== ".git", ".git \u306E\u4E2D\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093"));
+var AgyReadPathSchema = pipe(string(), check((path) => path === "~" || path.startsWith("~/") || path.startsWith("/"), () => t("\u7D76\u5BFE\u30D1\u30B9\u304B ~/ \u3067\u59CB\u307E\u308B\u30D1\u30B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044", "must be an absolute path or start with ~/")), check((path) => !/[*()]/.test(path), () => t("* \u3068\u62EC\u5F27\u306F\u4F7F\u3048\u307E\u305B\u3093\uFF08agy \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\u306B 1 \u3064\u306E\u5834\u6240\u3068\u3057\u3066\u6E21\u3057\u307E\u3059\uFF09", "* and parentheses are not allowed (the path is passed to an agy permission rule as a single location)")));
+var AgyLinkPathSchema = pipe(RepoRelativePathSchema, check((path) => path.split(/[\\/]/)[0] !== ".git", () => t(".git \u306E\u4E2D\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093", "paths inside .git are not allowed")));
 var AGY_ALLOW_RULE_PATTERN = /^mcp\([^\s/()*,]+\/(?:\*|[^\s()*,]+)\)$/;
-var AgyAllowRuleSchema = pipe(string(), regex(AGY_ALLOW_RULE_PATTERN, "mcp(\u30B5\u30FC\u30D0\u30FC/\u30C4\u30FC\u30EB) \u304B mcp(\u30B5\u30FC\u30D0\u30FC/*) \u306E\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08mcp(*) \u3068\u3001command\u30FBread_url \u306A\u3069 mcp \u4EE5\u5916\u306E\u64CD\u4F5C\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\uFF09"));
+var AgyAllowRuleSchema = pipe(string(), regex(AGY_ALLOW_RULE_PATTERN, () => t("mcp(\u30B5\u30FC\u30D0\u30FC/\u30C4\u30FC\u30EB) \u304B mcp(\u30B5\u30FC\u30D0\u30FC/*) \u306E\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08mcp(*) \u3068\u3001command\u30FBread_url \u306A\u3069 mcp \u4EE5\u5916\u306E\u64CD\u4F5C\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\uFF09", "must be mcp(server/tool) or mcp(server/*) (mcp(*) and non-MCP actions such as command and read_url are not allowed)")));
 var CodexConfigSchema = strictObject({
   model: nullable(NonEmptyStringSchema),
   reasoningEffort: nullable(picklist(REASONING_EFFORTS))
@@ -877,7 +886,7 @@ var AgyConfigSchema = strictObject({
   linkPaths: array(AgyLinkPathSchema),
   allowRules: array(AgyAllowRuleSchema)
 });
-var ReviewersSchema = pipe(array(picklist(REVIEWER_IDS)), minLength(1, "\u30EC\u30D3\u30E5\u30A2\u30FC\u3092 1 \u3064\u4EE5\u4E0A\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044"), check((ids) => new Set(ids).size === ids.length, "\u540C\u3058\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059"));
+var ReviewersSchema = pipe(array(picklist(REVIEWER_IDS)), minLength(1, () => t("\u30EC\u30D3\u30E5\u30A2\u30FC\u3092 1 \u3064\u4EE5\u4E0A\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044", "specify at least one reviewer")), check((ids) => new Set(ids).size === ids.length, () => t("\u540C\u3058\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059", "the same reviewer is listed more than once")));
 var ReviewLoopConfigSchema = object({
   reviewers: ReviewersSchema,
   codex: CodexConfigSchema,
@@ -896,7 +905,7 @@ var DEFAULT_CONFIG2 = {
   reviewers: ["codex"],
   codex: { model: null, reasoningEffort: null },
   agy: { model: null, effort: null, readPaths: [], linkPaths: [], allowRules: [] },
-  language: "ja",
+  language: DEFAULT_LANGUAGE,
   maxRounds: 5,
   autoCommit: false,
   timeoutMinutes: 30,
@@ -919,7 +928,7 @@ var definedEntries = (value) => Object.fromEntries(Object.entries(value ?? {}).f
 var applyConfigOverrides = (fileConfig, overrides) => {
   const parsedFile = safeParse(ProjectConfigFileSchema, fileConfig);
   if (!parsedFile.success || Array.isArray(fileConfig)) {
-    throw new Error(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${parsedFile.success ? "JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044" : formatIssues(parsedFile.issues)}`);
+    throw new Error(t(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${parsedFile.success ? "JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044" : formatIssues(parsedFile.issues)}`, `${PROJECT_CONFIG_PATH} is invalid: ${parsedFile.success ? "it must be a JSON object" : formatIssues(parsedFile.issues)}`));
   }
   const {
     $schema: _,
@@ -930,7 +939,7 @@ var applyConfigOverrides = (fileConfig, overrides) => {
     ...fromFile
   } = parsedFile.output;
   if (model !== undefined && fileCodex?.model !== undefined || reasoningEffort !== undefined && fileCodex?.reasoningEffort !== undefined) {
-    throw new Error(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: \u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306E model / reasoningEffort \u306F codex.model / codex.reasoningEffort \u306E\u53E4\u3044\u66F8\u304D\u65B9\u3067\u3059\u3002\u3069\u3061\u3089\u304B\u4E00\u65B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(t(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: \u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306E model / reasoningEffort \u306F codex.model / codex.reasoningEffort \u306E\u53E4\u3044\u66F8\u304D\u65B9\u3067\u3059\u3002\u3069\u3061\u3089\u304B\u4E00\u65B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044`, `${PROJECT_CONFIG_PATH} is invalid: top-level model / reasoningEffort are the old notation for codex.model / codex.reasoningEffort. Use only one of them`));
   }
   const { codex: overrideCodex, agy: overrideAgy, ...rest } = overrides;
   const result = safeParse(ReviewLoopConfigSchema, {
@@ -950,7 +959,7 @@ var applyConfigOverrides = (fileConfig, overrides) => {
     }
   });
   if (!result.success) {
-    throw new Error(`review-loop \u306E\u8A2D\u5B9A\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`);
+    throw new Error(t(`review-loop \u306E\u8A2D\u5B9A\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`, `The review-loop configuration is invalid: ${formatIssues(result.issues)}`));
   }
   return result.output;
 };
@@ -977,7 +986,7 @@ var loadConfig = async (repoRoot, overrides = {}) => {
     try {
       data = JSON.parse(text);
     } catch (error) {
-      throw new Error(`${PROJECT_CONFIG_PATH} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`);
+      throw new Error(t(`${PROJECT_CONFIG_PATH} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot read ${PROJECT_CONFIG_PATH} as JSON: ${errorMessage(error)}`));
     }
   }
   return applyConfigOverrides(data, overrides);
@@ -999,18 +1008,18 @@ var REVIEWER_LABELS = {
 var reviewerSettings = (config, id) => id === "codex" ? { model: config.codex.model, effort: config.codex.reasoningEffort } : { model: config.agy.model, effort: config.agy.effort };
 var describeReviewerConfig = (config, id) => {
   const { model, effort } = reviewerSettings(config, id);
-  return `${REVIEWER_LABELS[id]}\uFF08\u30E2\u30C7\u30EB ${model ?? "\u65E2\u5B9A"} / effort ${effort ?? "\u65E2\u5B9A"}\uFF09`;
+  return t(`${REVIEWER_LABELS[id]}\uFF08\u30E2\u30C7\u30EB ${model ?? "\u65E2\u5B9A"} / effort ${effort ?? "\u65E2\u5B9A"}\uFF09`, `${REVIEWER_LABELS[id]} (model ${model ?? "default"} / effort ${effort ?? "default"})`);
 };
 var describeConfig = (config) => [
-  `- \u30EC\u30D3\u30E5\u30A2\u30FC: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join("\u3001")}`,
+  t(`- \u30EC\u30D3\u30E5\u30A2\u30FC: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join("\u3001")}`, `- Reviewers: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join(", ")}`),
   ...config.reviewers.includes("agy") && (config.agy.readPaths.length > 0 || config.agy.linkPaths.length > 0) ? [
-    `- agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240: \u8AAD\u307F\u53D6\u308A ${config.agy.readPaths.join(", ") || "\u306A\u3057"} / \u8907\u88FD ${config.agy.linkPaths.join(", ") || "\u306A\u3057"}`
+    t(`- agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240: \u8AAD\u307F\u53D6\u308A ${config.agy.readPaths.join(", ") || "\u306A\u3057"} / \u8907\u88FD ${config.agy.linkPaths.join(", ") || "\u306A\u3057"}`, `- Locations exposed to agy's sandbox: read ${config.agy.readPaths.join(", ") || "none"} / duplicate ${config.agy.linkPaths.join(", ") || "none"}`)
   ] : [],
-  ...config.reviewers.includes("agy") && config.agy.allowRules.length > 0 ? [`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${config.agy.allowRules.join(", ")}`] : [],
-  `- \u8A2D\u5B9A: \u6700\u5927 ${config.maxRounds} \u30E9\u30A6\u30F3\u30C9 / autoCommit ${config.autoCommit} / \u6253\u3061\u5207\u308A ${config.timeoutMinutes} \u5206`,
-  `- \u8A00\u8A9E: ${LANGUAGE_LABELS[config.language]}\uFF08\u4F9D\u983C\u66F8\u30FB\u6240\u898B\u30FB\u5BFE\u5FDC\u8868\u306E note\u30FB\u4F9D\u983C\u8005\u3078\u306E\u5831\u544A\uFF09`,
-  `- lint: ${config.lintCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"} / \u30C6\u30B9\u30C8: ${config.testCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"}`,
-  `- \u7BC4\u56F2\u5916\u306E\u8A18\u9332\u5148: ${config.outOfScopeFile}`
+  ...config.reviewers.includes("agy") && config.agy.allowRules.length > 0 ? [t(`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${config.agy.allowRules.join(", ")}`, `- Permission rules passed to agy: ${config.agy.allowRules.join(", ")}`)] : [],
+  t(`- \u8A2D\u5B9A: \u6700\u5927 ${config.maxRounds} \u30E9\u30A6\u30F3\u30C9 / autoCommit ${config.autoCommit} / \u6253\u3061\u5207\u308A ${config.timeoutMinutes} \u5206`, `- Settings: up to ${config.maxRounds} rounds / autoCommit ${config.autoCommit} / timeout ${config.timeoutMinutes} min`),
+  t(`- \u8A00\u8A9E: ${LANGUAGE_LABELS[config.language]}\uFF08\u4F9D\u983C\u66F8\u30FB\u6240\u898B\u30FB\u5BFE\u5FDC\u8868\u306E note\u30FB\u4F9D\u983C\u8005\u3078\u306E\u5831\u544A\uFF09`, `- Language: ${LANGUAGE_LABELS[config.language]} (review request, findings, disposition notes, reports to the user)`),
+  t(`- lint: ${config.lintCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"} / \u30C6\u30B9\u30C8: ${config.testCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"}`, `- lint: ${config.lintCommand ?? "not set (follow the convention files)"} / tests: ${config.testCommand ?? "not set (follow the convention files)"}`),
+  t(`- \u7BC4\u56F2\u5916\u306E\u8A18\u9332\u5148: ${config.outOfScopeFile}`, `- Out-of-scope file: ${config.outOfScopeFile}`)
 ];
 
 // src/lib/git.ts
@@ -1087,7 +1096,7 @@ var createGitRunner = (cwd, baseEnv = {}) => async (args, env = {}) => {
 var runGitOrThrow = async (git, args, env) => {
   const result = await git(args, env);
   if (result.exitCode !== 0) {
-    throw new Error(`git ${args.join(" ")} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+    throw new Error(t(`git ${args.join(" ")} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git ${args.join(" ")} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
   }
   return result.stdout;
 };
@@ -1116,7 +1125,7 @@ var hasDiff = async (git, from, to) => {
     return false;
   if (result.exitCode === 1)
     return true;
-  throw new Error(`git diff --quiet ${from} ${to} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+  throw new Error(t(`git diff --quiet ${from} ${to} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git diff --quiet ${from} ${to} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
 };
 var getDiffStat = async (git, from, to) => (await runGitOrThrow(git, ["diff", "--stat", from, to])).trimEnd();
 var revParse = async (git, ref) => (await runGitOrThrow(git, ["rev-parse", "--verify", ref])).trim();
@@ -1136,7 +1145,7 @@ var readTreeFile = async (git, tree, path) => {
     return result.stdout;
   if (result.exitCode === 128)
     return null;
-  throw new Error(`git cat-file blob ${tree}:${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+  throw new Error(t(`git cat-file blob ${tree}:${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git cat-file blob ${tree}:${path} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
 };
 var isIgnored = async (git, path) => {
   const result = await git(["check-ignore", "-q", "--no-index", path]);
@@ -1144,7 +1153,7 @@ var isIgnored = async (git, path) => {
     return true;
   if (result.exitCode === 1)
     return false;
-  throw new Error(`git check-ignore ${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+  throw new Error(t(`git check-ignore ${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git check-ignore ${path} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
 };
 
 // src/lib/reviewers/agy.ts
@@ -1212,7 +1221,7 @@ var RUN_PHASES = [
   "done",
   "aborted"
 ];
-var PHASE_LABELS = {
+var PHASE_LABELS = localizedRecord({
   implementing: "\u5B9F\u88C5\u4E2D",
   reviewing: "\u30EC\u30D3\u30E5\u30FC\u5F85\u3061",
   triaging: "\u6240\u898B\u306E\u7CBE\u67FB\u5F85\u3061",
@@ -1223,7 +1232,18 @@ var PHASE_LABELS = {
   max_rounds: "\u30E9\u30A6\u30F3\u30C9\u4E0A\u9650\u306B\u5230\u9054",
   done: "\u5B8C\u4E86",
   aborted: "\u4E2D\u6B62"
-};
+}, {
+  implementing: "implementing",
+  reviewing: "waiting for the review",
+  triaging: "waiting for triage of the findings",
+  fixing: "fixing the findings",
+  ready_to_finish: "ready to prepare the commit",
+  awaiting_confirmation: "waiting for commit confirmation",
+  review_failed: "review failed",
+  max_rounds: "round limit reached",
+  done: "done",
+  aborted: "aborted"
+});
 var STOPPABLE_PHASES = new Set([
   "awaiting_confirmation",
   "review_failed",
@@ -1295,12 +1315,12 @@ var ensureWorkDir = async (workDir) => {
 };
 var readRunState = async (runId, workDir) => {
   if (!RUN_ID_PATTERN.test(runId)) {
-    throw new Error(`Run ID \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059\uFF08YYYY-MM-DD.HHmmss\uFF09: ${runId}`);
+    throw new Error(t(`Run ID \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059\uFF08YYYY-MM-DD.HHmmss\uFF09: ${runId}`, `Invalid Run ID (expected YYYY-MM-DD.HHmmss): ${runId}`));
   }
   const text = await readTextIfExists(runFilePath(workDir, runId, STATE_FILE_NAME));
   const display = runFileDisplayPath(runId, STATE_FILE_NAME);
   if (text === null) {
-    throw new Error(`Run ${runId} \u306E\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093: ${display}`);
+    throw new Error(t(`Run ${runId} \u306E\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093: ${display}`, `Run ${runId} has no state file: ${display}`));
   }
   return parseJsonWith(RunStateSchema, text, display);
 };
@@ -1332,7 +1352,7 @@ var listRunStates = async (workDir) => {
     try {
       const state = parseJsonWith(RunStateSchema, text, path);
       if (state.runId !== entry.name)
-        throw new Error("Run ID \u306E\u4E0D\u4E00\u81F4");
+        throw new Error(t("Run ID \u306E\u4E0D\u4E00\u81F4", "Run ID mismatch"));
       listing.states.push(state);
     } catch {
       listing.invalid.push(runFileDisplayPath(entry.name, STATE_FILE_NAME));
@@ -1342,13 +1362,13 @@ var listRunStates = async (workDir) => {
   return listing;
 };
 var findActiveRuns = (states) => states.filter((state) => !TERMINAL_PHASES.has(state.phase));
-var resolveRunState = async (runId, workDir) => {
+var findRunState = async (runId, workDir) => {
   if (runId !== undefined) {
     return readRunState(runId, workDir);
   }
   const { states, invalid } = await listRunStates(workDir);
   if (invalid.length > 0) {
-    throw new Error(`\u8AAD\u3081\u306A\u3044\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u3059\uFF08${invalid.join(", ")}\uFF09\u3002\u9032\u884C\u4E2D\u306E Run \u3092\u898B\u843D\u3068\u3055\u306A\u3044\u3088\u3046\u3001--run <run-id> \u3092\u660E\u793A\u3059\u308B\u304B\u3001\u30D5\u30A1\u30A4\u30EB\u3092\u76F4\u3059\u304B\u9000\u907F\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(t(`\u8AAD\u3081\u306A\u3044\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u3059\uFF08${invalid.join(", ")}\uFF09\u3002\u9032\u884C\u4E2D\u306E Run \u3092\u898B\u843D\u3068\u3055\u306A\u3044\u3088\u3046\u3001--run <run-id> \u3092\u660E\u793A\u3059\u308B\u304B\u3001\u30D5\u30A1\u30A4\u30EB\u3092\u76F4\u3059\u304B\u9000\u907F\u3057\u3066\u304F\u3060\u3055\u3044`, `Some state files cannot be read (${invalid.join(", ")}). To avoid missing a Run in progress, pass --run <run-id>, or fix or move the files`));
   }
   const active = findActiveRuns(states);
   const only = active[0];
@@ -1356,15 +1376,20 @@ var resolveRunState = async (runId, workDir) => {
     return only;
   }
   if (active.length === 0) {
-    throw new Error(`\u9032\u884C\u4E2D\u306E Run \u304C\u3042\u308A\u307E\u305B\u3093\u3002${scriptCommand("start-run")} \u3067\u958B\u59CB\u3059\u308B\u304B\u3001--run <run-id> \u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(t(`\u9032\u884C\u4E2D\u306E Run \u304C\u3042\u308A\u307E\u305B\u3093\u3002${scriptCommand("start-run")} \u3067\u958B\u59CB\u3059\u308B\u304B\u3001--run <run-id> \u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`, `No Run is in progress. Start one with ${scriptCommand("start-run")}, or pass --run <run-id>`));
   }
-  throw new Error(`\u9032\u884C\u4E2D\u306E Run \u304C\u8907\u6570\u3042\u308A\u307E\u3059\uFF08${active.map((state) => state.runId).join(", ")}\uFF09\u3002--run <run-id> \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`);
+  throw new Error(t(`\u9032\u884C\u4E2D\u306E Run \u304C\u8907\u6570\u3042\u308A\u307E\u3059\uFF08${active.map((state) => state.runId).join(", ")}\uFF09\u3002--run <run-id> \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`, `More than one Run is in progress (${active.map((state) => state.runId).join(", ")}). Choose one with --run <run-id>`));
+};
+var resolveRunState = async (runId, workDir) => {
+  const state = await findRunState(runId, workDir);
+  setLanguage(state.config.language);
+  return state;
 };
 var parsePicklistFlag = (options, value, flag) => {
   if (value === undefined)
     return;
   if (!options.includes(value)) {
-    throw new Error(`${flag} \u306F ${options.join(" | ")} \u306E\u3044\u305A\u308C\u304B\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`);
+    throw new Error(t(`${flag} \u306F ${options.join(" | ")} \u306E\u3044\u305A\u308C\u304B\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`, `${flag} must be one of ${options.join(" | ")}: ${value}`));
   }
   return value;
 };
@@ -1376,11 +1401,11 @@ var parseAgyAllowRules = (value, flag = "--agy-allow-rule") => {
     return;
   const rules = value.split(",").map((item) => item.trim()).filter((item) => item !== "");
   if (rules.length === 0)
-    throw new Error(`${flag} \u304C\u7A7A\u3067\u3059`);
+    throw new Error(t(`${flag} \u304C\u7A7A\u3067\u3059`, `${flag} is empty`));
   for (const rule of rules) {
     const parsed = safeParse(AgyAllowRuleSchema, rule);
     if (!parsed.success) {
-      throw new Error(`${flag} \u306E ${rule} \u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`);
+      throw new Error(t(`${flag} \u306E ${rule} \u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`, `Invalid ${flag} value ${rule}: ${formatIssues(parsed.issues)}`));
     }
   }
   return rules;
@@ -1391,14 +1416,14 @@ var parseReviewerList = (value, flag = "--reviewers") => {
   return value.split(",").map((item) => item.trim()).filter((item) => item !== "").map((item) => {
     const id = parsePicklistFlag(REVIEWER_IDS, item, flag);
     if (id === undefined)
-      throw new Error(`${flag} \u304C\u7A7A\u3067\u3059`);
+      throw new Error(t(`${flag} \u304C\u7A7A\u3067\u3059`, `${flag} is empty`));
     return id;
   });
 };
 var resolveWorkspace = async (cwd = process.cwd()) => {
   const root = await findRepoRoot(cwd);
   if (root === null) {
-    throw new Error(`git \u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u73FE\u5728\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA: ${cwd}\uFF09`);
+    throw new Error(t(`git \u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u73FE\u5728\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA: ${cwd}\uFF09`, `Run this inside a git repository (current directory: ${cwd})`));
   }
   return workspaceFor(root);
 };
@@ -1409,15 +1434,8 @@ var REVIEW_VERDICTS = ["approve", "needs_attention"];
 var FINDING_SEVERITIES = ["critical", "important", "minor"];
 var FINDING_SCOPES = ["change", "pre_existing"];
 var EVIDENCE_KINDS = ["source", "measured", "inferred"];
-var SCOPE_LABELS = {
-  change: "\u4ECA\u56DE\u306E\u5909\u66F4",
-  pre_existing: "\u5909\u66F4\u524D\u304B\u3089\u306E\u554F\u984C"
-};
-var EVIDENCE_LABELS = {
-  source: "\u30BD\u30FC\u30B9\u78BA\u8A8D",
-  measured: "\u5B9F\u6E2C",
-  inferred: "\u63A8\u6E2C"
-};
+var SCOPE_LABELS = localizedRecord({ change: "\u4ECA\u56DE\u306E\u5909\u66F4", pre_existing: "\u5909\u66F4\u524D\u304B\u3089\u306E\u554F\u984C" }, { change: "this change", pre_existing: "pre-existing problem" });
+var EVIDENCE_LABELS = localizedRecord({ source: "\u30BD\u30FC\u30B9\u78BA\u8A8D", measured: "\u5B9F\u6E2C", inferred: "\u63A8\u6E2C" }, { source: "read in the source", measured: "measured", inferred: "inferred" });
 var LineNumberSchema = pipe(number(), integer(), minValue(0));
 var ReviewerFindingSchema = object({
   severity: picklist(FINDING_SEVERITIES),
@@ -1506,34 +1524,34 @@ var countBySeverity = (findings) => ({
   important: findings.filter((finding) => finding.severity === "important").length,
   minor: findings.filter((finding) => finding.severity === "minor").length
 });
-var listOrNone = (items) => items.length === 0 ? ["- \u306A\u3057"] : items.map((item) => `- ${item}`);
+var listOrNone = (items) => items.length === 0 ? [t("- \u306A\u3057", "- none")] : items.map((item) => `- ${item}`);
 var reviewerLabel = (id) => REVIEWER_LABELS[id];
 var renderReviewResult = (result) => {
   const counts = countBySeverity(result.findings);
   const multiple = result.reviews.length > 1;
   const lines = [
-    `## \u30EC\u30D3\u30E5\u30FC\u7D50\u679C\uFF08Run ${result.runId} / \u30E9\u30A6\u30F3\u30C9 ${result.round}\uFF09`,
-    `- \u5224\u5B9A: ${result.verdict}\uFF08\u6240\u898B ${result.findings.length} \u4EF6: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor}\uFF09`
+    t(`## \u30EC\u30D3\u30E5\u30FC\u7D50\u679C\uFF08Run ${result.runId} / \u30E9\u30A6\u30F3\u30C9 ${result.round}\uFF09`, `## Review result (Run ${result.runId} / round ${result.round})`),
+    t(`- \u5224\u5B9A: ${result.verdict}\uFF08\u6240\u898B ${result.findings.length} \u4EF6: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor}\uFF09`, `- Verdict: ${result.verdict} (findings ${result.findings.length}: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor})`)
   ];
   for (const review of result.reviews) {
-    lines.push(`- ${reviewerLabel(review.reviewer)}: ${review.verdict}\uFF08\u6240\u898B ${review.findingCount} \u4EF6 / \u30E2\u30C7\u30EB ${review.model ?? "\u65E2\u5B9A"} / effort ${review.effort ?? "\u65E2\u5B9A"}\uFF09`, `  - \u8981\u7D04: ${review.summary}`);
+    lines.push(t(`- ${reviewerLabel(review.reviewer)}: ${review.verdict}\uFF08\u6240\u898B ${review.findingCount} \u4EF6 / \u30E2\u30C7\u30EB ${review.model ?? "\u65E2\u5B9A"} / effort ${review.effort ?? "\u65E2\u5B9A"}\uFF09`, `- ${reviewerLabel(review.reviewer)}: ${review.verdict} (findings ${review.findingCount} / model ${review.model ?? "default"} / effort ${review.effort ?? "default"})`), t(`  - \u8981\u7D04: ${review.summary}`, `  - Summary: ${review.summary}`));
   }
   if (result.findings.length > 0) {
-    lines.push("", "### \u6240\u898B");
+    lines.push("", t("### \u6240\u898B", "### Findings"));
     if (multiple) {
-      lines.push("", "\u8907\u6570\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u6240\u898B\u3092 1 \u3064\u306E\u4E00\u89A7\u306B\u3057\u3066\u3044\u308B\u3002\u300C\u540C\u3058\u7B87\u6240\u300D\u306F\u5225\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u540C\u3058\u30D5\u30A1\u30A4\u30EB\u306E\u307B\u307C\u540C\u3058\u884C\u306B\u51FA\u3057\u305F\u6240\u898B\u3067\u3001\u540C\u3058\u554F\u984C\u304B\u3069\u3046\u304B\u306F\u73FE\u7269\u3067\u5224\u65AD\u3059\u308B\uFF08\u540C\u3058\u554F\u984C\u306A\u3089\u540C\u3058\u5224\u5B9A\u306B\u3057\u3001\u30E1\u30E2\u306B\u76F8\u624B\u306E ID \u3092\u66F8\u304F\uFF09\u3002");
+      lines.push("", t("\u8907\u6570\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u6240\u898B\u3092 1 \u3064\u306E\u4E00\u89A7\u306B\u3057\u3066\u3044\u308B\u3002\u300C\u540C\u3058\u7B87\u6240\u300D\u306F\u5225\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u540C\u3058\u30D5\u30A1\u30A4\u30EB\u306E\u307B\u307C\u540C\u3058\u884C\u306B\u51FA\u3057\u305F\u6240\u898B\u3067\u3001\u540C\u3058\u554F\u984C\u304B\u3069\u3046\u304B\u306F\u73FE\u7269\u3067\u5224\u65AD\u3059\u308B\uFF08\u540C\u3058\u554F\u984C\u306A\u3089\u540C\u3058\u5224\u5B9A\u306B\u3057\u3001\u30E1\u30E2\u306B\u76F8\u624B\u306E ID \u3092\u66F8\u304F\uFF09\u3002", 'Findings from all reviewers are in one list. "Same place" marks a finding that another reviewer reported on nearly the same lines of the same file. Check the actual code to decide whether it is the same problem (if so, give both the same disposition and put the other ID in the note).'));
     }
     for (const finding of result.findings) {
       const overlapping = findOverlappingFindings(finding, result.findings);
-      lines.push("", `#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? `\uFF08${reviewerLabel(finding.reviewer)}\uFF09` : ""}`, `- \u5BFE\u8C61: ${finding.file}:${finding.line_start}-${finding.line_end}\uFF08${SCOPE_LABELS[finding.scope]}\uFF09`, `- \u5185\u5BB9: ${finding.body}`, `- \u63A8\u5968: ${finding.recommendation || "\u306A\u3057"}`, `- \u6839\u62E0\u306E\u51FA\u6240: ${EVIDENCE_LABELS[finding.evidence]}`);
+      lines.push("", t(`#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? `\uFF08${reviewerLabel(finding.reviewer)}\uFF09` : ""}`, `#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? ` (${reviewerLabel(finding.reviewer)})` : ""}`), t(`- \u5BFE\u8C61: ${finding.file}:${finding.line_start}-${finding.line_end}\uFF08${SCOPE_LABELS[finding.scope]}\uFF09`, `- Location: ${finding.file}:${finding.line_start}-${finding.line_end} (${SCOPE_LABELS[finding.scope]})`), t(`- \u5185\u5BB9: ${finding.body}`, `- Details: ${finding.body}`), t(`- \u63A8\u5968: ${finding.recommendation || "\u306A\u3057"}`, `- Recommendation: ${finding.recommendation || "none"}`), t(`- \u6839\u62E0\u306E\u51FA\u6240: ${EVIDENCE_LABELS[finding.evidence]}`, `- Evidence: ${EVIDENCE_LABELS[finding.evidence]}`));
       if (overlapping.length > 0) {
-        lines.push(`- \u540C\u3058\u7B87\u6240: ${overlapping.map((other) => `${other.id}\uFF08${reviewerLabel(other.reviewer)}\uFF09`).join("\u3001")}`);
+        lines.push(t(`- \u540C\u3058\u7B87\u6240: ${overlapping.map((other) => `${other.id}\uFF08${reviewerLabel(other.reviewer)}\uFF09`).join("\u3001")}`, `- Same place: ${overlapping.map((other) => `${other.id} (${reviewerLabel(other.reviewer)})`).join(", ")}`));
       }
     }
   }
   for (const review of result.reviews) {
     const label = reviewerLabel(review.reviewer);
-    lines.push("", `### ${label} \u304C\u5B9F\u884C\u3057\u305F\u30C6\u30B9\u30C8`, ...listOrNone(review.testsRun), "", `### ${label} \u304C\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u3053\u3068`, ...listOrNone(review.unverified));
+    lines.push("", t(`### ${label} \u304C\u5B9F\u884C\u3057\u305F\u30C6\u30B9\u30C8`, `### Tests run by ${label}`), ...listOrNone(review.testsRun), "", t(`### ${label} \u304C\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u3053\u3068`, `### What ${label} could not verify`), ...listOrNone(review.unverified));
   }
   return lines.join(`
 `);
@@ -1627,51 +1645,51 @@ var HINT_SAFE_MCP_RULE = /^mcp\([A-Za-z0-9_.-]+\/[A-Za-z0-9_.\/-]+\)$/;
 var describeMcpDenial = (targets, allowRules) => {
   const missing = targets.filter((target) => !allowRules.some((rule) => mcpRulesOverlap(rule, target)));
   if (targets.length > 0 && missing.length === 0) {
-    return `agy \u304C MCP \u306E\u30C4\u30FC\u30EB\uFF08${targets.join("\u3001")}\uFF09\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u62D2\u5426\u3055\u308C\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08${allowRules.join(", ")}\uFF09\u306F\u6E21\u3057\u3066\u3044\u307E\u3059\u3002\u5229\u7528\u8005\u306E agy \u306E\u8A2D\u5B9A\uFF08~/.gemini/antigravity-cli/settings.json \u306E permissions \u306E ask \u3084\u3001toolPermission \u306E strict\uFF09\u304C\u8A31\u53EF\u3088\u308A\u512A\u5148\u3055\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`;
+    return t(`agy \u304C MCP \u306E\u30C4\u30FC\u30EB\uFF08${targets.join("\u3001")}\uFF09\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u62D2\u5426\u3055\u308C\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08${allowRules.join(", ")}\uFF09\u306F\u6E21\u3057\u3066\u3044\u307E\u3059\u3002\u5229\u7528\u8005\u306E agy \u306E\u8A2D\u5B9A\uFF08~/.gemini/antigravity-cli/settings.json \u306E permissions \u306E ask \u3084\u3001toolPermission \u306E strict\uFF09\u304C\u8A31\u53EF\u3088\u308A\u512A\u5148\u3055\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`, `agy was denied when it tried to call MCP tools (${targets.join(", ")}), and the review was cut off. The permission rules (${allowRules.join(", ")}) were passed. Check whether the user's own agy settings (permissions.ask or a strict toolPermission in ~/.gemini/antigravity-cli/settings.json) take precedence over them, and report to the user`);
   }
   const [what, rule] = missing.length === 0 ? [
-    "MCP \u306E\u30C4\u30FC\u30EB",
-    "'mcp(<\u30B5\u30FC\u30D0\u30FC>/<\u30C4\u30FC\u30EB>)'\uFF08\u5BFE\u8C61\u306F\u30ED\u30B0\u306E\u300Cpermission check failed for mcp\u300D\u306E\u884C\u3067\u78BA\u304B\u3081\u308B\uFF09"
-  ] : [`MCP \u306E\u30C4\u30FC\u30EB\uFF08${missing.join("\u3001")}\uFF09`, `'${missing.join(",")}'`];
-  return `agy \u304C\u3001\u8A31\u53EF\u3057\u3066\u3044\u306A\u3044 ${what}\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u3057\u306A\u3044\u9650\u308A\u3001\u518D\u5B9F\u884C\u3057\u3066\u3082\u540C\u3058\u6240\u3067\u6B62\u307E\u308A\u307E\u3059\u3002\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3001\u8A31\u53EF\u3059\u308B\u304B\u3092\u6C7A\u3081\u3066\u3082\u3089\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u8A31\u53EF\u3059\u308B\u3068\u304D\u306F\u3001request-review \u306B --agy-allow-rule ${rule} \u3092\u4ED8\u3051\u3066\u518D\u5B9F\u884C\u3057\u307E\u3059\uFF08\u3053\u306E Run \u306E\u6B8B\u308A\u306E\u30E9\u30A6\u30F3\u30C9\u306B\u3082\u52B9\u304F\u3002\u6B21\u306E Run \u304B\u3089\u3082\u4F7F\u3046\u306A\u3089 ${PROJECT_CONFIG_PATH} \u306E agy.allowRules \u306B\u8DB3\u3059\uFF09\u3002\u8A31\u53EF\u305B\u305A\u306B\u3001\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u6B8B\u308A\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u3060\u3051\u3067\u9032\u3081\u308B\u306A\u3089 --skip-reviewer agy \u3092\u4F7F\u3044\u307E\u3059`;
+    t("MCP \u306E\u30C4\u30FC\u30EB", "MCP tool"),
+    t("'mcp(<\u30B5\u30FC\u30D0\u30FC>/<\u30C4\u30FC\u30EB>)'\uFF08\u5BFE\u8C61\u306F\u30ED\u30B0\u306E\u300Cpermission check failed for mcp\u300D\u306E\u884C\u3067\u78BA\u304B\u3081\u308B\uFF09", `'mcp(<server>/<tool>)' (find the target in the "permission check failed for mcp" line of the log)`)
+  ] : [t(`MCP \u306E\u30C4\u30FC\u30EB\uFF08${missing.join("\u3001")}\uFF09`, `MCP tool (${missing.join(", ")})`), `'${missing.join(",")}'`];
+  return t(`agy \u304C\u3001\u8A31\u53EF\u3057\u3066\u3044\u306A\u3044 ${what}\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u3057\u306A\u3044\u9650\u308A\u3001\u518D\u5B9F\u884C\u3057\u3066\u3082\u540C\u3058\u6240\u3067\u6B62\u307E\u308A\u307E\u3059\u3002\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3001\u8A31\u53EF\u3059\u308B\u304B\u3092\u6C7A\u3081\u3066\u3082\u3089\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u8A31\u53EF\u3059\u308B\u3068\u304D\u306F\u3001request-review \u306B --agy-allow-rule ${rule} \u3092\u4ED8\u3051\u3066\u518D\u5B9F\u884C\u3057\u307E\u3059\uFF08\u3053\u306E Run \u306E\u6B8B\u308A\u306E\u30E9\u30A6\u30F3\u30C9\u306B\u3082\u52B9\u304F\u3002\u6B21\u306E Run \u304B\u3089\u3082\u4F7F\u3046\u306A\u3089 ${PROJECT_CONFIG_PATH} \u306E agy.allowRules \u306B\u8DB3\u3059\uFF09\u3002\u8A31\u53EF\u305B\u305A\u306B\u3001\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u6B8B\u308A\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u3060\u3051\u3067\u9032\u3081\u308B\u306A\u3089 --skip-reviewer agy \u3092\u4F7F\u3044\u307E\u3059`, `agy tried to call an ${what} that is not permitted, and the review was cut off. Unless it is permitted, a rerun will stop at the same place. Report this to the user and let them decide whether to permit it. To permit it, rerun request-review with --agy-allow-rule ${rule} (this also applies to the remaining rounds of this Run; to use it in future Runs, add it to agy.allowRules in ${PROJECT_CONFIG_PATH}). To continue this round with only the other reviewers instead, use --skip-reviewer agy`);
 };
 var judgeAgyRun = (run, timeoutMinutes, allowRules = []) => {
   const { result, commands, deniedRules } = parseAgyStream(run.stdout);
   const deniedActions = result?.denied_actions ?? [];
-  const denied = deniedActions.map((item) => item.display_name ?? item.action ?? "\u4E0D\u660E");
+  const denied = deniedActions.map((item) => item.display_name ?? item.action ?? t("\u4E0D\u660E", "unknown"));
   const notes = [
-    `\u5B9F\u884C\u3057\u305F\u30B3\u30DE\u30F3\u30C9: ${commands.length === 0 ? "\u306A\u3057" : commands.join(" / ")}`,
-    ...denied.length === 0 ? [] : [`\u62D2\u5426\u3055\u308C\u305F\u64CD\u4F5C: ${denied.join("\u3001")}`],
-    ...deniedRules.length === 0 ? [] : [`\u62D2\u5426\u3055\u308C\u305F\u5BFE\u8C61: ${deniedRules.join("\u3001")}`]
+    t(`\u5B9F\u884C\u3057\u305F\u30B3\u30DE\u30F3\u30C9: ${commands.length === 0 ? "\u306A\u3057" : commands.join(" / ")}`, `Commands run: ${commands.length === 0 ? "none" : commands.join(" / ")}`),
+    ...denied.length === 0 ? [] : [t(`\u62D2\u5426\u3055\u308C\u305F\u64CD\u4F5C: ${denied.join("\u3001")}`, `Denied actions: ${denied.join(", ")}`)],
+    ...deniedRules.length === 0 ? [] : [t(`\u62D2\u5426\u3055\u308C\u305F\u5BFE\u8C61: ${deniedRules.join("\u3001")}`, `Denied targets: ${deniedRules.join(", ")}`)]
   ];
   const failed = (message) => ({
     notes,
     outcome: { ok: false, message }
   });
   if (run.timedOut || run.exitCode === PRINT_TIMEOUT_EXIT_CODE) {
-    return failed(`agy \u306E\u30EC\u30D3\u30E5\u30FC\u3092 ${timeoutMinutes} \u5206\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F`);
+    return failed(t(`agy \u306E\u30EC\u30D3\u30E5\u30FC\u3092 ${timeoutMinutes} \u5206\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F`, `The agy review timed out after ${timeoutMinutes} min`));
   }
   if (run.exitCode !== 0) {
-    return failed(`agy \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${run.exitCode}\uFF09`);
+    return failed(t(`agy \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${run.exitCode}\uFF09`, `agy failed (exit ${run.exitCode})`));
   }
   if (result === null) {
-    return failed("agy \u306E\u51FA\u529B\u306B\u7D50\u679C\uFF08result \u30A4\u30D9\u30F3\u30C8\uFF09\u304C\u3042\u308A\u307E\u305B\u3093");
+    return failed(t("agy \u306E\u51FA\u529B\u306B\u7D50\u679C\uFF08result \u30A4\u30D9\u30F3\u30C8\uFF09\u304C\u3042\u308A\u307E\u305B\u3093", "agy's output has no result (result event)"));
   }
   if (result.status !== "SUCCESS" || result.finished_reason !== undefined) {
-    return failed(`agy \u304C\u6700\u5F8C\u307E\u3067\u7D42\u308F\u308A\u307E\u305B\u3093\u3067\u3057\u305F\uFF08status ${result.status}${result.finished_reason === undefined ? "" : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ""}\uFF09`);
+    return failed(t(`agy \u304C\u6700\u5F8C\u307E\u3067\u7D42\u308F\u308A\u307E\u305B\u3093\u3067\u3057\u305F\uFF08status ${result.status}${result.finished_reason === undefined ? "" : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ""}\uFF09`, `agy did not finish (status ${result.status}${result.finished_reason === undefined ? "" : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ""})`));
   }
   if (deniedActions.some((item) => item.action === "mcp")) {
     return failed(describeMcpDenial(deniedRules.filter((rule) => HINT_SAFE_MCP_RULE.test(rule)), allowRules));
   }
   if (denied.length > 0) {
-    return failed(`agy \u304C\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u64CD\u4F5C\uFF08${denied.join("\u3001")}\uFF09\u3092\u8A66\u307F\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u7D42\u308F\u3063\u305F\u304A\u305D\u308C\u304C\u3042\u308A\u307E\u3059\u3002\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3059\u308B\u304B\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`);
+    return failed(t(`agy \u304C\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u64CD\u4F5C\uFF08${denied.join("\u3001")}\uFF09\u3092\u8A66\u307F\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u7D42\u308F\u3063\u305F\u304A\u305D\u308C\u304C\u3042\u308A\u307E\u3059\u3002\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3059\u308B\u304B\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`, `agy attempted actions that are not permitted (${denied.join(", ")}), so the review may have ended early. Rerun the same command, or report to the user`));
   }
   if (result.structured_output === undefined) {
-    return failed("agy \u306E\u5FDC\u7B54\u306B\u69CB\u9020\u5316\u3055\u308C\u305F\u6700\u7D42\u5FDC\u7B54\uFF08structured_output\uFF09\u304C\u3042\u308A\u307E\u305B\u3093");
+    return failed(t("agy \u306E\u5FDC\u7B54\u306B\u69CB\u9020\u5316\u3055\u308C\u305F\u6700\u7D42\u5FDC\u7B54\uFF08structured_output\uFF09\u304C\u3042\u308A\u307E\u305B\u3093", "agy's response has no structured final response (structured_output)"));
   }
   const parsed = safeParse(ReviewerOutputSchema, result.structured_output);
   if (!parsed.success) {
-    return failed(`agy \u306E\u6700\u7D42\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`);
+    return failed(t(`agy \u306E\u6700\u7D42\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`, `agy's final response is invalid: ${formatIssues(parsed.issues)}`));
   }
   return { notes, outcome: { ok: true, output: parsed.output } };
 };
@@ -1692,7 +1710,7 @@ var copyInto = async (source, target, platform = process.platform) => {
     const result = await runProcess(command, args, { cwd: dirname2(target) }).catch((error) => ({ exitCode: null, stderr: errorMessage(error) }));
     if (result.exitCode === 0)
       return [];
-    failures.push(`${command} ${args.slice(0, -2).join(" ")}: ${result.stderr.trim() || `\u7D42\u4E86\u30B3\u30FC\u30C9 ${result.exitCode}`}`);
+    failures.push(`${command} ${args.slice(0, -2).join(" ")}: ${result.stderr.trim() || t(`\u7D42\u4E86\u30B3\u30FC\u30C9 ${result.exitCode}`, `exit code ${result.exitCode}`)}`);
     await rm3(target, { recursive: true, force: true });
   }
   await cp(source, target, {
@@ -1702,7 +1720,7 @@ var copyInto = async (source, target, platform = process.platform) => {
     force: false,
     mode: constants.COPYFILE_FICLONE
   });
-  return failures.map((failure) => `\u8907\u88FD\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u4F7F\u3048\u305A\u3001fs.cp \u3067\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\uFF08${failure}\uFF09`);
+  return failures.map((failure) => t(`\u8907\u88FD\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u4F7F\u3048\u305A\u3001fs.cp \u3067\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\uFF08${failure}\uFF09`, `The clone command did not work, so the files were copied with fs.cp (${failure})`));
 };
 var findAlternateObjectDirs = async (objectsDir, seen = new Set) => {
   const text = await readTextIfExists(join5(objectsDir, "info", "alternates")).catch(() => null);
@@ -1733,7 +1751,7 @@ var prepareSandboxAccess = async (input) => {
     const path = expandHome(raw, input.home);
     const real = await realpathOrNull(path);
     if (real === null) {
-      notes.push(`agy.readPaths \u306E ${raw} \u304C\u7121\u3044\u306E\u3067\u3001\u8A31\u53EF\u3057\u3066\u3044\u307E\u305B\u3093`);
+      notes.push(t(`agy.readPaths \u306E ${raw} \u304C\u7121\u3044\u306E\u3067\u3001\u8A31\u53EF\u3057\u3066\u3044\u307E\u305B\u3093`, `${raw} in agy.readPaths does not exist, so it was not permitted`));
       continue;
     }
     allow(path, real);
@@ -1742,16 +1760,16 @@ var prepareSandboxAccess = async (input) => {
     const source = join5(input.repoRoot, path);
     const real = await realpathOrNull(source);
     if (real === null) {
-      notes.push(`agy.linkPaths \u306E ${path} \u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306B\u7121\u3044\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`);
+      notes.push(t(`agy.linkPaths \u306E ${path} \u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306B\u7121\u3044\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`, `${path} in agy.linkPaths is not in the repository, so it was not duplicated`));
       continue;
     }
     const target = join5(input.copyDir, path);
     if (await exists(target)) {
-      notes.push(`agy.linkPaths \u306E ${path} \u306F\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u306B\u3042\u308B\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`);
+      notes.push(t(`agy.linkPaths \u306E ${path} \u306F\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u306B\u3042\u308B\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`, `${path} in agy.linkPaths is in the snapshot under review, so it was not duplicated`));
       continue;
     }
     for (const failure of await copyInto(real, target))
-      notes.push(`agy.linkPaths \u306E ${path}: ${failure}`);
+      notes.push(t(`agy.linkPaths \u306E ${path}: ${failure}`, `${path} in agy.linkPaths: ${failure}`));
     allow(real);
   }
   for (const dir of await findAlternateObjectDirs(join5(input.copyDir, ".git", "objects"))) {
@@ -1804,7 +1822,7 @@ var agyReviewer = {
     try {
       copy = await createReviewCopy(invocation.git, invocation.repoRoot, invocation.tree);
     } catch (error) {
-      return notStarted(`\u30EC\u30D3\u30E5\u30FC\u7528\u306E\u30B3\u30D4\u30FC\u3092\u4F5C\u308C\u307E\u305B\u3093: ${errorMessage(error)}`);
+      return notStarted(t(`\u30EC\u30D3\u30E5\u30FC\u7528\u306E\u30B3\u30D4\u30FC\u3092\u4F5C\u308C\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot create the review copy: ${errorMessage(error)}`));
     }
     try {
       const home = homedir();
@@ -1826,12 +1844,12 @@ var agyReviewer = {
         if (settings !== null)
           await writeJson(settingsPath, settings);
       } catch (error) {
-        return notStarted(`agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240\u3092\u7528\u610F\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`);
+        return notStarted(t(`agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240\u3092\u7528\u610F\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot prepare the locations exposed to agy's sandbox: ${errorMessage(error)}`));
       }
       const args = argsFor(settings !== null);
       const accessNotes = [
-        ...access.rules.length === 0 ? [] : [`\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u898B\u305B\u308B\u5834\u6240: ${access.rules.join(" ")}`],
-        ...allowRules.length === 0 ? [] : [`MCP \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08agy.allowRules\uFF09: ${allowRules.join(" ")}`],
+        ...access.rules.length === 0 ? [] : [t(`\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u898B\u305B\u308B\u5834\u6240: ${access.rules.join(" ")}`, `Locations exposed read-only to the sandbox: ${access.rules.join(" ")}`)],
+        ...allowRules.length === 0 ? [] : [t(`MCP \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08agy.allowRules\uFF09: ${allowRules.join(" ")}`, `MCP permission rules (agy.allowRules): ${allowRules.join(" ")}`)],
         ...access.notes
       ];
       let run;
@@ -1843,7 +1861,7 @@ var agyReviewer = {
           onSpawn: invocation.onSpawn
         });
       } catch (error) {
-        return notStarted(`agy \u3092\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`, accessNotes);
+        return notStarted(t(`agy \u3092\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot start agy: ${errorMessage(error)}`), accessNotes);
       }
       const judged = judgeAgyRun(run, invocation.timeoutMinutes, allowRules);
       return {
@@ -1862,11 +1880,7 @@ var agyReviewer = {
 var pathExists = (path) => stat(path).then(() => true, () => false);
 var MIN_BUN_VERSION = "1.3.0";
 var COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
-var STATUS_MARKS = {
-  ok: "[OK]  ",
-  warn: "[\u6CE8\u610F]",
-  fail: "[NG]  "
-};
+var STATUS_MARKS = localizedRecord({ ok: "[OK]  ", warn: "[\u6CE8\u610F]", fail: "[NG]  " }, { ok: "[OK]  ", warn: "[WARN]", fail: "[NG]  " });
 var isVersionAtLeast = (version, min) => {
   const parse = (text) => text.split(".").map((part) => Number.parseInt(part, 10) || 0);
   const a = parse(version);
@@ -1912,8 +1926,8 @@ var findAllowRule = (files, command) => {
 var checkBun = (version = Bun.version) => isVersionAtLeast(version, MIN_BUN_VERSION) ? { label: "Bun", status: "ok", detail: version } : {
   label: "Bun",
   status: "fail",
-  detail: `${version}\uFF08${MIN_BUN_VERSION} \u4EE5\u4E0A\u304C\u5FC5\u8981\uFF09`,
-  hint: "bun upgrade \u3067\u66F4\u65B0\u3059\u308B"
+  detail: t(`${version}\uFF08${MIN_BUN_VERSION} \u4EE5\u4E0A\u304C\u5FC5\u8981\uFF09`, `${version} (${MIN_BUN_VERSION} or later is required)`),
+  hint: t("bun upgrade \u3067\u66F4\u65B0\u3059\u308B", "Update with bun upgrade")
 };
 var checkCodex = async (cwd) => {
   let version;
@@ -1925,8 +1939,8 @@ var checkCodex = async (cwd) => {
         {
           label: "Codex CLI",
           status: "fail",
-          detail: `codex --version \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09${output ? `: ${output}` : ""}`,
-          hint: "codex \u3092\u5165\u308C\u76F4\u3059\u304B\u66F4\u65B0\u3059\u308B\uFF08npm i -g @openai/codex \u306A\u3069\u3001\u5165\u308C\u305F\u3068\u304D\u3068\u540C\u3058\u65B9\u6CD5\u3067\uFF09"
+          detail: t(`codex --version \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09${output ? `: ${output}` : ""}`, `codex --version failed (exit ${result.exitCode})${output ? `: ${output}` : ""}`),
+          hint: t("codex \u3092\u5165\u308C\u76F4\u3059\u304B\u66F4\u65B0\u3059\u308B\uFF08npm i -g @openai/codex \u306A\u3069\u3001\u5165\u308C\u305F\u3068\u304D\u3068\u540C\u3058\u65B9\u6CD5\u3067\uFF09", "Reinstall or update codex (the same way you installed it, such as npm i -g @openai/codex)")
         }
       ];
     }
@@ -1936,8 +1950,8 @@ var checkCodex = async (cwd) => {
       {
         label: "Codex CLI",
         status: "fail",
-        detail: "codex \u304C PATH \u306B\u3042\u308A\u307E\u305B\u3093",
-        hint: "https://github.com/openai/codex \u306E\u624B\u9806\u3067\u5165\u308C\u308B"
+        detail: t("codex \u304C PATH \u306B\u3042\u308A\u307E\u305B\u3093", "codex is not on the PATH"),
+        hint: t("https://github.com/openai/codex \u306E\u624B\u9806\u3067\u5165\u308C\u308B", "Install it following https://github.com/openai/codex")
       }
     ];
   }
@@ -1945,11 +1959,11 @@ var checkCodex = async (cwd) => {
   const loginText = `${login.stdout}${login.stderr}`.trim();
   return [
     { label: "Codex CLI", status: "ok", detail: version },
-    login.exitCode === 0 ? { label: "Codex \u306E\u30ED\u30B0\u30A4\u30F3", status: "ok", detail: loginText } : {
-      label: "Codex \u306E\u30ED\u30B0\u30A4\u30F3",
+    login.exitCode === 0 ? { label: t("Codex \u306E\u30ED\u30B0\u30A4\u30F3", "Codex login"), status: "ok", detail: loginText } : {
+      label: t("Codex \u306E\u30ED\u30B0\u30A4\u30F3", "Codex login"),
       status: "fail",
       detail: loginText || `exit ${login.exitCode}`,
-      hint: "codex login \u3092\u5B9F\u884C\u3059\u308B"
+      hint: t("codex login \u3092\u5B9F\u884C\u3059\u308B", "Run codex login")
     }
   ];
 };
@@ -1958,7 +1972,7 @@ var findLowAgyQuotas = (usage) => usage.split(`
 `).map((line) => line.split("\t").map((cell) => cell.trim())).filter((cells) => {
   const percent = /^(\d+)%$/.exec(cells[2] ?? "");
   return percent !== null && Number(percent[1]) < AGY_LOW_QUOTA_PERCENT;
-}).map((cells) => `${cells[0]} \u306E ${cells[1]}: ${cells[2]}\uFF08\u30EA\u30BB\u30C3\u30C8 ${cells[3] ?? "\u4E0D\u660E"}\uFF09`);
+}).map((cells) => t(`${cells[0]} \u306E ${cells[1]}: ${cells[2]}\uFF08\u30EA\u30BB\u30C3\u30C8 ${cells[3] ?? "\u4E0D\u660E"}\uFF09`, `${cells[0]}, ${cells[1]}: ${cells[2]} (resets ${cells[3] ?? "unknown"})`));
 var checkAgy = async (cwd) => {
   let version;
   try {
@@ -1967,10 +1981,10 @@ var checkAgy = async (cwd) => {
       const output = `${result.stdout}${result.stderr}`.trim();
       return [
         {
-          label: "agy\uFF08Antigravity CLI\uFF09",
+          label: t("agy\uFF08Antigravity CLI\uFF09", "agy (Antigravity CLI)"),
           status: "fail",
-          detail: `agy --version \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09${output ? `: ${output}` : ""}`,
-          hint: "agy update \u3067\u66F4\u65B0\u3059\u308B\u304B\u5165\u308C\u76F4\u3059"
+          detail: t(`agy --version \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09${output ? `: ${output}` : ""}`, `agy --version failed (exit ${result.exitCode})${output ? `: ${output}` : ""}`),
+          hint: t("agy update \u3067\u66F4\u65B0\u3059\u308B\u304B\u5165\u308C\u76F4\u3059", "Update with agy update, or reinstall it")
         }
       ];
     }
@@ -1978,46 +1992,46 @@ var checkAgy = async (cwd) => {
   } catch {
     return [
       {
-        label: "agy\uFF08Antigravity CLI\uFF09",
+        label: t("agy\uFF08Antigravity CLI\uFF09", "agy (Antigravity CLI)"),
         status: "fail",
-        detail: "agy \u304C PATH \u306B\u3042\u308A\u307E\u305B\u3093",
-        hint: "https://antigravity.google/ \u306E\u624B\u9806\u3067 Antigravity CLI \u3092\u5165\u308C\u308B"
+        detail: t("agy \u304C PATH \u306B\u3042\u308A\u307E\u305B\u3093", "agy is not on the PATH"),
+        hint: t("https://antigravity.google/ \u306E\u624B\u9806\u3067 Antigravity CLI \u3092\u5165\u308C\u308B", "Install Antigravity CLI following https://antigravity.google/")
       }
     ];
   }
   const usage = await runProcess("agy", ["usage"], { cwd });
   const usageText = `${usage.stdout}${usage.stderr}`.trim();
   const results = [
-    { label: "agy\uFF08Antigravity CLI\uFF09", status: "ok", detail: version }
+    { label: t("agy\uFF08Antigravity CLI\uFF09", "agy (Antigravity CLI)"), status: "ok", detail: version }
   ];
   if (usage.exitCode !== 0) {
     results.push({
-      label: "agy \u306E\u30ED\u30B0\u30A4\u30F3\u3068\u5229\u7528\u67A0",
+      label: t("agy \u306E\u30ED\u30B0\u30A4\u30F3\u3068\u5229\u7528\u67A0", "agy login and quota"),
       status: "fail",
-      detail: usageText || `agy usage \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${usage.exitCode}\uFF09`,
-      hint: "\u7AEF\u672B\u3067 agy \u3092\u4E00\u5EA6\u5BFE\u8A71\u3067\u8D77\u52D5\u3057\u3066\u30ED\u30B0\u30A4\u30F3\u3059\u308B\uFF08\u30D8\u30C3\u30C9\u30EC\u30B9\u306E agy -p \u306F\u4FDD\u5B58\u6E08\u307F\u306E\u30ED\u30B0\u30A4\u30F3\u3092\u4F7F\u3046\uFF09"
+      detail: usageText || t(`agy usage \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${usage.exitCode}\uFF09`, `agy usage failed (exit ${usage.exitCode})`),
+      hint: t("\u7AEF\u672B\u3067 agy \u3092\u4E00\u5EA6\u5BFE\u8A71\u3067\u8D77\u52D5\u3057\u3066\u30ED\u30B0\u30A4\u30F3\u3059\u308B\uFF08\u30D8\u30C3\u30C9\u30EC\u30B9\u306E agy -p \u306F\u4FDD\u5B58\u6E08\u307F\u306E\u30ED\u30B0\u30A4\u30F3\u3092\u4F7F\u3046\uFF09", "Start agy interactively once in a terminal and log in (headless agy -p uses the saved login)")
     });
     return results;
   }
   const low = findLowAgyQuotas(usage.stdout);
   results.push(low.length > 0 ? {
-    label: "agy \u306E\u30ED\u30B0\u30A4\u30F3\u3068\u5229\u7528\u67A0",
+    label: t("agy \u306E\u30ED\u30B0\u30A4\u30F3\u3068\u5229\u7528\u67A0", "agy login and quota"),
     status: "warn",
-    detail: [`\u6B8B\u308A\u304C ${AGY_LOW_QUOTA_PERCENT}% \u3092\u4E0B\u56DE\u3063\u3066\u3044\u308B\u67A0\u304C\u3042\u308A\u307E\u3059`, ...low].join(`
+    detail: [t(`\u6B8B\u308A\u304C ${AGY_LOW_QUOTA_PERCENT}% \u3092\u4E0B\u56DE\u3063\u3066\u3044\u308B\u67A0\u304C\u3042\u308A\u307E\u3059`, `Some quotas have less than ${AGY_LOW_QUOTA_PERCENT}% left`), ...low].join(`
 `),
-    hint: "\u30EA\u30BB\u30C3\u30C8\u3092\u5F85\u3064\u304B\u3001\u305D\u306E\u30E9\u30A6\u30F3\u30C9\u3060\u3051\u4F9D\u983C\u8005\u306E\u5224\u65AD\u3067 --skip-reviewer agy \u3092\u4F7F\u3046"
-  } : { label: "agy \u306E\u30ED\u30B0\u30A4\u30F3\u3068\u5229\u7528\u67A0", status: "ok", detail: "\u30ED\u30B0\u30A4\u30F3\u6E08\u307F" });
+    hint: t("\u30EA\u30BB\u30C3\u30C8\u3092\u5F85\u3064\u304B\u3001\u305D\u306E\u30E9\u30A6\u30F3\u30C9\u3060\u3051\u4F9D\u983C\u8005\u306E\u5224\u65AD\u3067 --skip-reviewer agy \u3092\u4F7F\u3046", "Wait for the reset, or use --skip-reviewer agy for that round if the user decides to")
+  } : { label: t("agy \u306E\u30ED\u30B0\u30A4\u30F3\u3068\u5229\u7528\u67A0", "agy login and quota"), status: "ok", detail: t("\u30ED\u30B0\u30A4\u30F3\u6E08\u307F", "logged in") });
   return results;
 };
 var checkAgyAccess = async (root, config, home = homedir2()) => {
-  const label = "agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240";
+  const label = t("agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240", "Locations exposed to agy's sandbox");
   const { readPaths, linkPaths } = config.agy;
   if (readPaths.length === 0 && linkPaths.length === 0) {
     return {
       label,
       status: "warn",
-      detail: "\u6307\u5B9A\u306A\u3057\u3002\u30DB\u30FC\u30E0\u306E\u4E0B\uFF08mise \u306A\u3069\uFF09\u306B\u3042\u308B node \u3084 bun\u3001node_modules \u306A\u3069\u306E\u4F9D\u5B58\u304C\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u304B\u3089\u898B\u3048\u305A\u3001agy \u306F\u30C6\u30B9\u30C8\u3092\u6D41\u305B\u306A\u3044\u3053\u3068\u304C\u591A\u3044",
-      hint: `${PROJECT_CONFIG_PATH} \u306E agy.readPaths \u306B\u30C4\u30FC\u30EB\u30C1\u30A7\u30FC\u30F3\u306E\u5834\u6240\u3001agy.linkPaths \u306B node_modules \u306A\u3069\u3092\u8DB3\u3059`
+      detail: t("\u6307\u5B9A\u306A\u3057\u3002\u30DB\u30FC\u30E0\u306E\u4E0B\uFF08mise \u306A\u3069\uFF09\u306B\u3042\u308B node \u3084 bun\u3001node_modules \u306A\u3069\u306E\u4F9D\u5B58\u304C\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u304B\u3089\u898B\u3048\u305A\u3001agy \u306F\u30C6\u30B9\u30C8\u3092\u6D41\u305B\u306A\u3044\u3053\u3068\u304C\u591A\u3044", "Not set. The sandbox cannot see a node or bun under your home directory (mise and so on) or dependencies such as node_modules, so agy often cannot run tests"),
+      hint: t(`${PROJECT_CONFIG_PATH} \u306E agy.readPaths \u306B\u30C4\u30FC\u30EB\u30C1\u30A7\u30FC\u30F3\u306E\u5834\u6240\u3001agy.linkPaths \u306B node_modules \u306A\u3069\u3092\u8DB3\u3059`, `In ${PROJECT_CONFIG_PATH}, add your toolchain locations to agy.readPaths, and node_modules and the like to agy.linkPaths`)
     };
   }
   const missing = [];
@@ -2029,31 +2043,31 @@ var checkAgyAccess = async (root, config, home = homedir2()) => {
     if (!await pathExists(join6(root, path)))
       missing.push(`linkPaths: ${path}`);
   }
-  const summary = `\u8AAD\u307F\u53D6\u308A ${readPaths.join(", ") || "\u306A\u3057"} / \u8907\u88FD ${linkPaths.join(", ") || "\u306A\u3057"}`;
+  const summary = t(`\u8AAD\u307F\u53D6\u308A ${readPaths.join(", ") || "\u306A\u3057"} / \u8907\u88FD ${linkPaths.join(", ") || "\u306A\u3057"}`, `read ${readPaths.join(", ") || "none"} / duplicate ${linkPaths.join(", ") || "none"}`);
   return missing.length === 0 ? { label, status: "ok", detail: summary } : {
     label,
     status: "warn",
-    detail: [summary, "\u7121\u3044\u5834\u6240\uFF08\u30EC\u30D3\u30E5\u30FC\u3067\u306F\u98DB\u3070\u3059\uFF09:", ...missing].join(`
+    detail: [summary, t("\u7121\u3044\u5834\u6240\uFF08\u30EC\u30D3\u30E5\u30FC\u3067\u306F\u98DB\u3070\u3059\uFF09:", "Missing locations (skipped in reviews):"), ...missing].join(`
 `),
-    hint: "\u30C4\u30FC\u30EB\u306E\u7F6E\u304D\u5834\u6240\u3092\u78BA\u304B\u3081\u308B\u304B\u3001\u4F9D\u5B58\u3092\u5165\u308C\u308B\uFF08bun install \u306A\u3069\uFF09"
+    hint: t("\u30C4\u30FC\u30EB\u306E\u7F6E\u304D\u5834\u6240\u3092\u78BA\u304B\u3081\u308B\u304B\u3001\u4F9D\u5B58\u3092\u5165\u308C\u308B\uFF08bun install \u306A\u3069\uFF09", "Check where your tools are, or install the dependencies (bun install and so on)")
   };
 };
 var checkAgyAllowRules = async (config, home = homedir2()) => {
-  const label = "agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB";
+  const label = t("agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB", "Permission rules passed to agy");
   const { allowRules } = config.agy;
   const settings = await readUserAgySettings(home);
   const effects = {
-    deny: "\u305D\u306E\u30C4\u30FC\u30EB\u306F\u4F7F\u3048\u306A\u3044\u307E\u307E\u3001\u30EC\u30D3\u30E5\u30FC\u306F\u7D9A\u304F",
-    ask: "\u547C\u3076\u3068\u78BA\u8A8D\u3092\u51FA\u305B\u305A\u306B\u62D2\u5426\u3055\u308C\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u6253\u3061\u5207\u3089\u308C\u308B"
+    deny: t("\u305D\u306E\u30C4\u30FC\u30EB\u306F\u4F7F\u3048\u306A\u3044\u307E\u307E\u3001\u30EC\u30D3\u30E5\u30FC\u306F\u7D9A\u304F", "the tool stays unavailable, and the review continues"),
+    ask: t("\u547C\u3076\u3068\u78BA\u8A8D\u3092\u51FA\u305B\u305A\u306B\u62D2\u5426\u3055\u308C\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u6253\u3061\u5207\u3089\u308C\u308B", "calling it is denied because confirmation is impossible, and the review is cut off")
   };
-  const overridden = ["deny", "ask"].flatMap((list) => userPermissionRules(settings, list).flatMap((userRule) => allowRules.filter((rule) => mcpRulesOverlap(userRule, rule)).map((rule) => `${rule}: \u5229\u7528\u8005\u306E ${list} \u306E ${userRule} \u304C\u512A\u5148\u3055\u308C\u308B\uFF08${effects[list]}\uFF09`)));
+  const overridden = ["deny", "ask"].flatMap((list) => userPermissionRules(settings, list).flatMap((userRule) => allowRules.filter((rule) => mcpRulesOverlap(userRule, rule)).map((rule) => t(`${rule}: \u5229\u7528\u8005\u306E ${list} \u306E ${userRule} \u304C\u512A\u5148\u3055\u308C\u308B\uFF08${effects[list]}\uFF09`, `${rule}: your ${list} rule ${userRule} takes precedence (${effects[list]})`))));
   const summary = allowRules.join(", ");
   return overridden.length === 0 ? { label, status: "ok", detail: summary } : {
     label,
     status: "warn",
-    detail: [summary, "\u5229\u7528\u8005\u306E agy \u306E\u8A2D\u5B9A\u306B\u8CA0\u3051\u308B\u30EB\u30FC\u30EB:", ...overridden].join(`
+    detail: [summary, t("\u5229\u7528\u8005\u306E agy \u306E\u8A2D\u5B9A\u306B\u8CA0\u3051\u308B\u30EB\u30FC\u30EB:", "Rules overridden by your own agy settings:"), ...overridden].join(`
 `),
-    hint: "~/.gemini/antigravity-cli/settings.json \u306E permissions \u306E deny\u30FBask \u3092\u898B\u76F4\u3059\u304B\u3001\u305D\u306E\u30C4\u30FC\u30EB\u3092\u4F7F\u308F\u306A\u3044\u524D\u63D0\u3067\u30EC\u30D3\u30E5\u30FC\u3092\u983C\u3080\uFF08agy \u306F deny\u30FBask \u3092\u8A31\u53EF\u3088\u308A\u512A\u5148\u3059\u308B\uFF09"
+    hint: t("~/.gemini/antigravity-cli/settings.json \u306E permissions \u306E deny\u30FBask \u3092\u898B\u76F4\u3059\u304B\u3001\u305D\u306E\u30C4\u30FC\u30EB\u3092\u4F7F\u308F\u306A\u3044\u524D\u63D0\u3067\u30EC\u30D3\u30E5\u30FC\u3092\u983C\u3080\uFF08agy \u306F deny\u30FBask \u3092\u8A31\u53EF\u3088\u308A\u512A\u5148\u3059\u308B\uFF09", "Review permissions.deny and permissions.ask in ~/.gemini/antigravity-cli/settings.json, or request reviews on the assumption that the tool is not used (agy gives deny and ask precedence over allow)")
   };
 };
 var REVIEWER_CHECKS = {
@@ -2065,8 +2079,8 @@ var checkHead = async (root) => {
   return result.exitCode === 0 ? { label: "git", status: "ok", detail: root } : {
     label: "git",
     status: "fail",
-    detail: `${root}\uFF08\u30B3\u30DF\u30C3\u30C8\u304C 1 \u3064\u3082\u3042\u308A\u307E\u305B\u3093\u3002Run \u306F HEAD \u3092\u8D77\u70B9\u306B\u3059\u308B\uFF09`,
-    hint: "\u6700\u521D\u306E\u30B3\u30DF\u30C3\u30C8\u3092\u4F5C\u308B"
+    detail: t(`${root}\uFF08\u30B3\u30DF\u30C3\u30C8\u304C 1 \u3064\u3082\u3042\u308A\u307E\u305B\u3093\u3002Run \u306F HEAD \u3092\u8D77\u70B9\u306B\u3059\u308B\uFF09`, `${root} (there are no commits; a Run starts from HEAD)`),
+    hint: t("\u6700\u521D\u306E\u30B3\u30DF\u30C3\u30C8\u3092\u4F5C\u308B", "Create the first commit")
   };
 };
 var checkConfig = async (root) => {
@@ -2076,10 +2090,10 @@ var checkConfig = async (root) => {
     return {
       config,
       result: {
-        label: "\u8A2D\u5B9A",
+        label: t("\u8A2D\u5B9A", "Configuration"),
         status: "ok",
         detail: [
-          exists ? PROJECT_CONFIG_PATH : `${PROJECT_CONFIG_PATH} \u306A\u3057\uFF08\u65E2\u5B9A\u5024\uFF09`,
+          exists ? PROJECT_CONFIG_PATH : t(`${PROJECT_CONFIG_PATH} \u306A\u3057\uFF08\u65E2\u5B9A\u5024\uFF09`, `no ${PROJECT_CONFIG_PATH} (defaults)`),
           ...describeConfig(config)
         ].join(`
 `)
@@ -2089,23 +2103,23 @@ var checkConfig = async (root) => {
     return {
       config: null,
       result: {
-        label: "\u8A2D\u5B9A",
+        label: t("\u8A2D\u5B9A", "Configuration"),
         status: "fail",
         detail: errorMessage(error),
-        hint: `${PROJECT_CONFIG_PATH} \u3092\u76F4\u3059`
+        hint: t(`${PROJECT_CONFIG_PATH} \u3092\u76F4\u3059`, `Fix ${PROJECT_CONFIG_PATH}`)
       }
     };
   }
 };
 var userSettingsPath = () => join6(process.env.CLAUDE_CONFIG_DIR ?? join6(homedir2(), ".claude"), "settings.json");
 var checkAllowRule = async (root) => {
-  const label = "\u6A29\u9650\u306E allow";
+  const label = t("\u6A29\u9650\u306E allow", "Permission allow rule");
   const sample = scriptCommand("start-run");
   if (sample.includes("${CLAUDE_PLUGIN_ROOT}")) {
     return {
       label,
       status: "warn",
-      detail: "dist \u306E\u5916\u304B\u3089\u5B9F\u884C\u3055\u308C\u305F\u306E\u3067\u3001script \u306E\u5834\u6240\u304C\u5206\u304B\u3089\u305A\u78BA\u304B\u3081\u3066\u3044\u307E\u305B\u3093"
+      detail: t("dist \u306E\u5916\u304B\u3089\u5B9F\u884C\u3055\u308C\u305F\u306E\u3067\u3001script \u306E\u5834\u6240\u304C\u5206\u304B\u3089\u305A\u78BA\u304B\u3081\u3066\u3044\u307E\u305B\u3093", "Not checked: this was run from outside dist, so the location of the scripts is unknown")
     };
   }
   const paths = [
@@ -2115,40 +2129,40 @@ var checkAllowRule = async (root) => {
   ];
   const files = await Promise.all(paths.map(async (path) => ({ path, text: await readTextIfExists(path) })));
   const { match, unreadable } = findAllowRule(files, `${sample} --task x`);
-  const notes = unreadable.map((path) => `JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${path}`);
-  const fixUnreadable = `JSON \u306E\u66F8\u304D\u9593\u9055\u3044\uFF08\u672B\u5C3E\u306E\u30AB\u30F3\u30DE\u30FB\u5F15\u7528\u7B26\u306E\u9589\u3058\u5FD8\u308C\u306A\u3069\uFF09\u3092\u76F4\u3059: ${unreadable.join(", ")}`;
+  const notes = unreadable.map((path) => t(`JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${path}`, `Cannot be read as JSON: ${path}`));
+  const fixUnreadable = t(`JSON \u306E\u66F8\u304D\u9593\u9055\u3044\uFF08\u672B\u5C3E\u306E\u30AB\u30F3\u30DE\u30FB\u5F15\u7528\u7B26\u306E\u9589\u3058\u5FD8\u308C\u306A\u3069\uFF09\u3092\u76F4\u3059: ${unreadable.join(", ")}`, `Fix the JSON mistake (a trailing comma, an unclosed quote and so on): ${unreadable.join(", ")}`);
   if (match !== null) {
     return unreadable.length > 0 ? {
       label,
       status: "warn",
-      detail: [`${match.rule}\uFF08${match.path}\uFF09`, ...notes].join(`
+      detail: [t(`${match.rule}\uFF08${match.path}\uFF09`, `${match.rule} (${match.path})`), ...notes].join(`
 `),
       hint: fixUnreadable
-    } : { label, status: "ok", detail: `${match.rule}\uFF08${match.path}\uFF09` };
+    } : { label, status: "ok", detail: t(`${match.rule}\uFF08${match.path}\uFF09`, `${match.rule} (${match.path})`) };
   }
   return {
     label,
     status: "warn",
     detail: [
-      `script \u306E\u5B9F\u884C\u3092\u8A31\u53EF\u3059\u308B\u898F\u5247\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\uFF08\u30EB\u30FC\u30D7\u306E\u9014\u4E2D\u3067\u78BA\u8A8D\u304C\u51FA\u307E\u3059\uFF09: ${sample}`,
+      t(`script \u306E\u5B9F\u884C\u3092\u8A31\u53EF\u3059\u308B\u898F\u5247\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\uFF08\u30EB\u30FC\u30D7\u306E\u9014\u4E2D\u3067\u78BA\u8A8D\u304C\u51FA\u307E\u3059\uFF09: ${sample}`, `No rule permits running the scripts (you will be prompted in the middle of the loop): ${sample}`),
       ...notes
     ].join(`
 `),
     hint: [
-      `.claude/settings.json \u304B .claude/settings.local.json \u306E permissions.allow \u306B "Bash(bun */.claude/plugins/cache/review-loop/review-loop/*/dist/*)" \u3092\u8DB3\u3059`,
+      t(`.claude/settings.json \u304B .claude/settings.local.json \u306E permissions.allow \u306B "Bash(bun */.claude/plugins/cache/review-loop/review-loop/*/dist/*)" \u3092\u8DB3\u3059`, `Add "Bash(bun */.claude/plugins/cache/review-loop/review-loop/*/dist/*)" to permissions.allow in .claude/settings.json or .claude/settings.local.json`),
       ...unreadable.length > 0 ? [fixUnreadable] : []
-    ].join("\u3002")
+    ].join(t("\u3002", ". "))
   };
 };
 var checkCommand = async (label, command, root, run) => {
   if (command === null) {
-    return { label, status: "ok", detail: "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306E\u6C7A\u307E\u308A\u306B\u5F93\u3046\uFF09" };
+    return { label, status: "ok", detail: t("\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306E\u6C7A\u307E\u308A\u306B\u5F93\u3046\uFF09", "not set (follow the convention files)") };
   }
   if (!run) {
     return {
       label,
       status: "ok",
-      detail: `${command}\uFF08\u5B9F\u884C\u306F\u3057\u3066\u3044\u307E\u305B\u3093\u3002--run-commands \u3067\u5B9F\u884C\u3057\u3066\u78BA\u304B\u3081\u308B\uFF09`
+      detail: t(`${command}\uFF08\u5B9F\u884C\u306F\u3057\u3066\u3044\u307E\u305B\u3093\u3002--run-commands \u3067\u5B9F\u884C\u3057\u3066\u78BA\u304B\u3081\u308B\uFF09`, `${command} (not run; use --run-commands to run it and check)`)
     };
   }
   const result = await runProcess("sh", ["-c", command], {
@@ -2156,7 +2170,7 @@ var checkCommand = async (label, command, root, run) => {
     timeoutMs: COMMAND_TIMEOUT_MS
   });
   if (result.exitCode === 0) {
-    return { label, status: "ok", detail: `${command}\uFF08\u6210\u529F\uFF09` };
+    return { label, status: "ok", detail: t(`${command}\uFF08\u6210\u529F\uFF09`, `${command} (succeeded)`) };
   }
   const tail = `${result.stdout}${result.stderr}`.trimEnd().split(`
 `).slice(-10).map((line) => `    ${line}`);
@@ -2164,22 +2178,22 @@ var checkCommand = async (label, command, root, run) => {
     label,
     status: "fail",
     detail: [
-      `${command}\uFF08${result.timedOut ? "\u6253\u3061\u5207\u308A" : `exit ${result.exitCode}`}\uFF09`,
+      t(`${command}\uFF08${result.timedOut ? "\u6253\u3061\u5207\u308A" : `exit ${result.exitCode}`}\uFF09`, `${command} (${result.timedOut ? "timed out" : `exit ${result.exitCode}`})`),
       ...tail
     ].join(`
 `),
-    hint: "\u30B3\u30DE\u30F3\u30C9\u304B\u3001\u305D\u308C\u304C\u5931\u6557\u3059\u308B\u539F\u56E0\u3092\u76F4\u3059\uFF08Run \u4E2D\u3082\u5B9F\u88C5\u3068\u4FEE\u6B63\u306E\u305F\u3073\u306B\u5B9F\u884C\u3055\u308C\u308B\uFF09"
+    hint: t("\u30B3\u30DE\u30F3\u30C9\u304B\u3001\u305D\u308C\u304C\u5931\u6557\u3059\u308B\u539F\u56E0\u3092\u76F4\u3059\uFF08Run \u4E2D\u3082\u5B9F\u88C5\u3068\u4FEE\u6B63\u306E\u305F\u3073\u306B\u5B9F\u884C\u3055\u308C\u308B\uFF09", "Fix the command or the cause of the failure (it also runs after every implementation and fix during a Run)")
   };
 };
 var checkRuns = async (workDir) => {
-  const label = "\u6B8B\u3063\u3066\u3044\u308B Run";
+  const label = t("\u6B8B\u3063\u3066\u3044\u308B Run", "Leftover Runs");
   const { states, invalid } = await listRunStates(workDir);
   if (invalid.length > 0) {
     return {
       label,
       status: "fail",
-      detail: `\u8AAD\u3081\u306A\u3044\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u3059\uFF08\u65B0\u3057\u3044 Run \u3092\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\uFF09: ${invalid.join(", ")}`,
-      hint: "\u30D5\u30A1\u30A4\u30EB\u3092\u76F4\u3059\u304B\u9000\u907F\u3059\u308B"
+      detail: t(`\u8AAD\u3081\u306A\u3044\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u3059\uFF08\u65B0\u3057\u3044 Run \u3092\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\uFF09: ${invalid.join(", ")}`, `Some state files cannot be read (a new Run cannot be started): ${invalid.join(", ")}`),
+      hint: t("\u30D5\u30A1\u30A4\u30EB\u3092\u76F4\u3059\u304B\u9000\u907F\u3059\u308B", "Fix or move the files")
     };
   }
   const active = findActiveRuns(states);
@@ -2187,11 +2201,11 @@ var checkRuns = async (workDir) => {
     return {
       label,
       status: "warn",
-      detail: `\u9032\u884C\u4E2D\u306E Run \u304C\u3042\u308A\u307E\u3059\uFF08\u7D42\u3048\u308B\u307E\u3067\u65B0\u3057\u3044 Run \u3092\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\uFF09: ${active.map((state) => `${state.runId}\uFF08${PHASE_LABELS[state.phase]}\uFF09`).join(", ")}`,
-      hint: `\u7D9A\u3051\u308B\u304B\u3001${scriptCommand("finish-run")} --run <run-id> --abort \u3067\u4E2D\u6B62\u3059\u308B`
+      detail: t(`\u9032\u884C\u4E2D\u306E Run \u304C\u3042\u308A\u307E\u3059\uFF08\u7D42\u3048\u308B\u307E\u3067\u65B0\u3057\u3044 Run \u3092\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\uFF09: ${active.map((state) => `${state.runId}\uFF08${PHASE_LABELS[state.phase]}\uFF09`).join(", ")}`, `A Run is in progress (a new Run cannot be started until it ends): ${active.map((state) => `${state.runId} (${PHASE_LABELS[state.phase]})`).join(", ")}`),
+      hint: t(`\u7D9A\u3051\u308B\u304B\u3001${scriptCommand("finish-run")} --run <run-id> --abort \u3067\u4E2D\u6B62\u3059\u308B`, `Continue it, or abort it with ${scriptCommand("finish-run")} --run <run-id> --abort`)
     };
   }
-  return { label, status: "ok", detail: "\u306A\u3057" };
+  return { label, status: "ok", detail: t("\u306A\u3057", "none") };
 };
 var formatReport = (results) => {
   const lines = ["review-loop doctor"];
@@ -2204,16 +2218,17 @@ var formatReport = (results) => {
       lines.push(`        \u2192 ${hint}`);
   }
   const count = (status) => results.filter((result) => result.status === status).length;
-  lines.push("", `\u7D50\u679C: NG ${count("fail")} \u4EF6 / \u6CE8\u610F ${count("warn")} \u4EF6 / OK ${count("ok")} \u4EF6`);
+  lines.push("", t(`\u7D50\u679C: NG ${count("fail")} \u4EF6 / \u6CE8\u610F ${count("warn")} \u4EF6 / OK ${count("ok")} \u4EF6`, `Result: NG ${count("fail")} / WARN ${count("warn")} / OK ${count("ok")}`));
   return lines.join(`
 `);
 };
 var main = async (args) => {
-  const { switches } = parseFlags(args, {
-    valueFlags: [],
+  const { values, switches } = parseFlags(args, {
+    valueFlags: ["--language"],
     switchFlags: ["--run-commands"],
-    usage: `Usage: ${scriptCommand("doctor")} [--run-commands]`
+    usage: `Usage: ${scriptCommand("doctor")} [--run-commands] [--language <ja|en>]`
   });
+  parseLanguage(values.get("--language"));
   const cwd = process.cwd();
   const results = [checkBun()];
   const root = await findRepoRoot(cwd);
@@ -2225,8 +2240,8 @@ var main = async (args) => {
     results.push({
       label: "git",
       status: "fail",
-      detail: `git \u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u5916\u3067\u3059\uFF08${cwd}\uFF09\u3002\u8A2D\u5B9A\u30FB\u6A29\u9650\u30FBRun \u306F\u78BA\u304B\u3081\u3066\u3044\u307E\u305B\u3093`,
-      hint: "\u5BFE\u8C61\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u3067\u5B9F\u884C\u3059\u308B"
+      detail: t(`git \u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u5916\u3067\u3059\uFF08${cwd}\uFF09\u3002\u8A2D\u5B9A\u30FB\u6A29\u9650\u30FBRun \u306F\u78BA\u304B\u3081\u3066\u3044\u307E\u305B\u3093`, `Not inside a git repository (${cwd}). The configuration, permissions and Runs were not checked`),
+      hint: t("\u5BFE\u8C61\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u3067\u5B9F\u884C\u3059\u308B", "Run this inside the target repository")
     });
   } else {
     results.push(await checkHead(root));
@@ -2240,7 +2255,7 @@ var main = async (args) => {
     }
     if (config !== null) {
       const run = switches.has("--run-commands");
-      results.push(await checkCommand("lint", config.lintCommand, root, run), await checkCommand("\u30C6\u30B9\u30C8", config.testCommand, root, run));
+      results.push(await checkCommand("lint", config.lintCommand, root, run), await checkCommand(t("\u30C6\u30B9\u30C8", "tests"), config.testCommand, root, run));
     }
     results.push(await checkRuns(workspaceFor(root).workDir));
   }
@@ -2249,5 +2264,32 @@ var main = async (args) => {
     process.exitCode = 1;
 };
 
+// src/lib/run-main.ts
+import { join as join7 } from "path";
+var detectLanguage = async (args, cwd) => {
+  const index = args.indexOf("--language");
+  const fromArgs = index === -1 ? undefined : args[index + 1];
+  if (isLanguage(fromArgs))
+    return fromArgs;
+  try {
+    const root = await findRepoRoot(cwd);
+    const text = root === null ? null : await readTextIfExists(join7(root, PROJECT_CONFIG_PATH));
+    const language = text === null ? undefined : JSON.parse(text)?.language;
+    return isLanguage(language) ? language : DEFAULT_LANGUAGE;
+  } catch {
+    return DEFAULT_LANGUAGE;
+  }
+};
+var runMain = async (main) => {
+  const args = process.argv.slice(2);
+  try {
+    setLanguage(await detectLanguage(args, process.cwd()));
+    await main(args);
+  } catch (error) {
+    console.error(errorMessage(error));
+    process.exitCode = 1;
+  }
+};
+
 // src/bin/doctor.ts
-await runMain(() => main(process.argv.slice(2)));
+await runMain(main);

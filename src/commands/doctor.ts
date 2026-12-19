@@ -3,7 +3,7 @@
  * 残った Run）を確かめて一覧にする。レビュアーにレビューは出さない。Stop フックが効くか・ループ中に権限の確認が出ないかは Claude Code の中で回さないと
  * 確かめられないので、それは doctor スキルが案内する試運転に任せる。
  *
- *   bun dist/doctor.mjs [--run-commands]
+ *   bun dist/doctor.mjs [--run-commands] [--language <ja|en>]
  *
  * NG が 1 件でもあれば終了コード 1。
  */
@@ -31,9 +31,11 @@ import {
 	findActiveRuns,
 	listRunStates,
 	PHASE_LABELS,
+	parseLanguage,
 	workspaceFor,
 } from '../lib/state';
 import { errorMessage, parseFlags, scriptCommand } from '../lib/util';
+import { localizedRecord, t } from '../lib/i18n';
 
 const pathExists = (path: string): Promise<boolean> =>
 	stat(path).then(
@@ -55,11 +57,10 @@ export type CheckResult = {
 	hint?: string;
 };
 
-const STATUS_MARKS: Record<CheckStatus, string> = {
-	ok: '[OK]  ',
-	warn: '[注意]',
-	fail: '[NG]  ',
-};
+const STATUS_MARKS = localizedRecord<CheckStatus>(
+	{ ok: '[OK]  ', warn: '[注意]', fail: '[NG]  ' },
+	{ ok: '[OK]  ', warn: '[WARN]', fail: '[NG]  ' },
+);
 
 /** `1.3.0` 形式の比較。数字以外の部分（`-canary` など）は無視する */
 export const isVersionAtLeast = (version: string, min: string): boolean => {
@@ -129,8 +130,8 @@ export const checkBun = (version: string = Bun.version): CheckResult =>
 		: {
 				label: 'Bun',
 				status: 'fail',
-				detail: `${version}（${MIN_BUN_VERSION} 以上が必要）`,
-				hint: 'bun upgrade で更新する',
+				detail: t(`${version}（${MIN_BUN_VERSION} 以上が必要）`, `${version} (${MIN_BUN_VERSION} or later is required)`),
+				hint: t('bun upgrade で更新する', 'Update with bun upgrade'),
 			};
 
 export const checkCodex = async (cwd: string): Promise<CheckResult[]> => {
@@ -143,8 +144,14 @@ export const checkCodex = async (cwd: string): Promise<CheckResult[]> => {
 				{
 					label: 'Codex CLI',
 					status: 'fail',
-					detail: `codex --version が失敗しました（exit ${result.exitCode}）${output ? `: ${output}` : ''}`,
-					hint: 'codex を入れ直すか更新する（npm i -g @openai/codex など、入れたときと同じ方法で）',
+					detail: t(
+						`codex --version が失敗しました（exit ${result.exitCode}）${output ? `: ${output}` : ''}`,
+						`codex --version failed (exit ${result.exitCode})${output ? `: ${output}` : ''}`,
+					),
+					hint: t(
+						'codex を入れ直すか更新する（npm i -g @openai/codex など、入れたときと同じ方法で）',
+						'Reinstall or update codex (the same way you installed it, such as npm i -g @openai/codex)',
+					),
 				},
 			];
 		}
@@ -154,8 +161,8 @@ export const checkCodex = async (cwd: string): Promise<CheckResult[]> => {
 			{
 				label: 'Codex CLI',
 				status: 'fail',
-				detail: 'codex が PATH にありません',
-				hint: 'https://github.com/openai/codex の手順で入れる',
+				detail: t('codex が PATH にありません', 'codex is not on the PATH'),
+				hint: t('https://github.com/openai/codex の手順で入れる', 'Install it following https://github.com/openai/codex'),
 			},
 		];
 	}
@@ -164,12 +171,12 @@ export const checkCodex = async (cwd: string): Promise<CheckResult[]> => {
 	return [
 		{ label: 'Codex CLI', status: 'ok', detail: version },
 		login.exitCode === 0
-			? { label: 'Codex のログイン', status: 'ok', detail: loginText }
+			? { label: t('Codex のログイン', 'Codex login'), status: 'ok', detail: loginText }
 			: {
-					label: 'Codex のログイン',
+					label: t('Codex のログイン', 'Codex login'),
 					status: 'fail',
 					detail: loginText || `exit ${login.exitCode}`,
-					hint: 'codex login を実行する',
+					hint: t('codex login を実行する', 'Run codex login'),
 				},
 	];
 };
@@ -186,7 +193,10 @@ export const findLowAgyQuotas = (usage: string): string[] =>
 			const percent = /^(\d+)%$/.exec(cells[2] ?? '');
 			return percent !== null && Number(percent[1]) < AGY_LOW_QUOTA_PERCENT;
 		})
-		.map((cells) => `${cells[0]} の ${cells[1]}: ${cells[2]}（リセット ${cells[3] ?? '不明'}）`);
+		.map((cells) => t(
+			`${cells[0]} の ${cells[1]}: ${cells[2]}（リセット ${cells[3] ?? '不明'}）`,
+			`${cells[0]}, ${cells[1]}: ${cells[2]} (resets ${cells[3] ?? 'unknown'})`,
+		));
 
 export const checkAgy = async (cwd: string): Promise<CheckResult[]> => {
 	let version: string;
@@ -196,10 +206,13 @@ export const checkAgy = async (cwd: string): Promise<CheckResult[]> => {
 			const output = `${result.stdout}${result.stderr}`.trim();
 			return [
 				{
-					label: 'agy（Antigravity CLI）',
+					label: t('agy（Antigravity CLI）', 'agy (Antigravity CLI)'),
 					status: 'fail',
-					detail: `agy --version が失敗しました（exit ${result.exitCode}）${output ? `: ${output}` : ''}`,
-					hint: 'agy update で更新するか入れ直す',
+					detail: t(
+						`agy --version が失敗しました（exit ${result.exitCode}）${output ? `: ${output}` : ''}`,
+						`agy --version failed (exit ${result.exitCode})${output ? `: ${output}` : ''}`,
+					),
+					hint: t('agy update で更新するか入れ直す', 'Update with agy update, or reinstall it'),
 				},
 			];
 		}
@@ -207,24 +220,33 @@ export const checkAgy = async (cwd: string): Promise<CheckResult[]> => {
 	} catch {
 		return [
 			{
-				label: 'agy（Antigravity CLI）',
+				label: t('agy（Antigravity CLI）', 'agy (Antigravity CLI)'),
 				status: 'fail',
-				detail: 'agy が PATH にありません',
-				hint: 'https://antigravity.google/ の手順で Antigravity CLI を入れる',
+				detail: t('agy が PATH にありません', 'agy is not on the PATH'),
+				hint: t(
+					'https://antigravity.google/ の手順で Antigravity CLI を入れる',
+					'Install Antigravity CLI following https://antigravity.google/',
+				),
 			},
 		];
 	}
 	const usage = await runProcess('agy', ['usage'], { cwd });
 	const usageText = `${usage.stdout}${usage.stderr}`.trim();
 	const results: CheckResult[] = [
-		{ label: 'agy（Antigravity CLI）', status: 'ok', detail: version },
+		{ label: t('agy（Antigravity CLI）', 'agy (Antigravity CLI)'), status: 'ok', detail: version },
 	];
 	if (usage.exitCode !== 0) {
 		results.push({
-			label: 'agy のログインと利用枠',
+			label: t('agy のログインと利用枠', 'agy login and quota'),
 			status: 'fail',
-			detail: usageText || `agy usage が失敗しました（exit ${usage.exitCode}）`,
-			hint: '端末で agy を一度対話で起動してログインする（ヘッドレスの agy -p は保存済みのログインを使う）',
+			detail: usageText || t(
+				`agy usage が失敗しました（exit ${usage.exitCode}）`,
+				`agy usage failed (exit ${usage.exitCode})`,
+			),
+			hint: t(
+				'端末で agy を一度対話で起動してログインする（ヘッドレスの agy -p は保存済みのログインを使う）',
+				'Start agy interactively once in a terminal and log in (headless agy -p uses the saved login)',
+			),
 		});
 		return results;
 	}
@@ -232,12 +254,18 @@ export const checkAgy = async (cwd: string): Promise<CheckResult[]> => {
 	results.push(
 		low.length > 0
 			? {
-					label: 'agy のログインと利用枠',
+					label: t('agy のログインと利用枠', 'agy login and quota'),
 					status: 'warn',
-					detail: [`残りが ${AGY_LOW_QUOTA_PERCENT}% を下回っている枠があります`, ...low].join('\n'),
-					hint: 'リセットを待つか、そのラウンドだけ依頼者の判断で --skip-reviewer agy を使う',
+					detail: [t(
+						`残りが ${AGY_LOW_QUOTA_PERCENT}% を下回っている枠があります`,
+						`Some quotas have less than ${AGY_LOW_QUOTA_PERCENT}% left`,
+					), ...low].join('\n'),
+					hint: t(
+						'リセットを待つか、そのラウンドだけ依頼者の判断で --skip-reviewer agy を使う',
+						'Wait for the reset, or use --skip-reviewer agy for that round if the user decides to',
+					),
 				}
-			: { label: 'agy のログインと利用枠', status: 'ok', detail: 'ログイン済み' },
+			: { label: t('agy のログインと利用枠', 'agy login and quota'), status: 'ok', detail: t('ログイン済み', 'logged in') },
 	);
 	return results;
 };
@@ -248,14 +276,20 @@ export const checkAgyAccess = async (
 	config: Pick<ReviewLoopConfig, 'agy'>,
 	home: string = homedir(),
 ): Promise<CheckResult> => {
-	const label = 'agy のサンドボックスに見せる場所';
+	const label = t('agy のサンドボックスに見せる場所', "Locations exposed to agy's sandbox");
 	const { readPaths, linkPaths } = config.agy;
 	if (readPaths.length === 0 && linkPaths.length === 0) {
 		return {
 			label,
 			status: 'warn',
-			detail: '指定なし。ホームの下（mise など）にある node や bun、node_modules などの依存がサンドボックスから見えず、agy はテストを流せないことが多い',
-			hint: `${PROJECT_CONFIG_PATH} の agy.readPaths にツールチェーンの場所、agy.linkPaths に node_modules などを足す`,
+			detail: t(
+				'指定なし。ホームの下（mise など）にある node や bun、node_modules などの依存がサンドボックスから見えず、agy はテストを流せないことが多い',
+				'Not set. The sandbox cannot see a node or bun under your home directory (mise and so on) or dependencies such as node_modules, so agy often cannot run tests',
+			),
+			hint: t(
+				`${PROJECT_CONFIG_PATH} の agy.readPaths にツールチェーンの場所、agy.linkPaths に node_modules などを足す`,
+				`In ${PROJECT_CONFIG_PATH}, add your toolchain locations to agy.readPaths, and node_modules and the like to agy.linkPaths`,
+			),
 		};
 	}
 	const missing: string[] = [];
@@ -265,14 +299,20 @@ export const checkAgyAccess = async (
 	for (const path of linkPaths) {
 		if (!(await pathExists(join(root, path)))) missing.push(`linkPaths: ${path}`);
 	}
-	const summary = `読み取り ${readPaths.join(', ') || 'なし'} / 複製 ${linkPaths.join(', ') || 'なし'}`;
+	const summary = t(
+		`読み取り ${readPaths.join(', ') || 'なし'} / 複製 ${linkPaths.join(', ') || 'なし'}`,
+		`read ${readPaths.join(', ') || 'none'} / duplicate ${linkPaths.join(', ') || 'none'}`,
+	);
 	return missing.length === 0
 		? { label, status: 'ok', detail: summary }
 		: {
 				label,
 				status: 'warn',
-				detail: [summary, '無い場所（レビューでは飛ばす）:', ...missing].join('\n'),
-				hint: 'ツールの置き場所を確かめるか、依存を入れる（bun install など）',
+				detail: [summary, t('無い場所（レビューでは飛ばす）:', 'Missing locations (skipped in reviews):'), ...missing].join('\n'),
+				hint: t(
+					'ツールの置き場所を確かめるか、依存を入れる（bun install など）',
+					'Check where your tools are, or install the dependencies (bun install and so on)',
+				),
 			};
 };
 
@@ -285,12 +325,15 @@ export const checkAgyAllowRules = async (
 	config: Pick<ReviewLoopConfig, 'agy'>,
 	home: string = homedir(),
 ): Promise<CheckResult> => {
-	const label = 'agy に渡す許可ルール';
+	const label = t('agy に渡す許可ルール', 'Permission rules passed to agy');
 	const { allowRules } = config.agy;
 	const settings = await readUserAgySettings(home);
 	const effects = {
-		deny: 'そのツールは使えないまま、レビューは続く',
-		ask: '呼ぶと確認を出せずに拒否され、レビューが打ち切られる',
+		deny: t('そのツールは使えないまま、レビューは続く', 'the tool stays unavailable, and the review continues'),
+		ask: t(
+			'呼ぶと確認を出せずに拒否され、レビューが打ち切られる',
+			'calling it is denied because confirmation is impossible, and the review is cut off',
+		),
 	};
 	const overridden = (['deny', 'ask'] as const).flatMap((list) =>
 		userPermissionRules(settings, list).flatMap((userRule) =>
@@ -298,7 +341,10 @@ export const checkAgyAllowRules = async (
 				.filter((rule) => mcpRulesOverlap(userRule, rule))
 				.map(
 					(rule) =>
-						`${rule}: 利用者の ${list} の ${userRule} が優先される（${effects[list]}）`,
+						t(
+							`${rule}: 利用者の ${list} の ${userRule} が優先される（${effects[list]}）`,
+							`${rule}: your ${list} rule ${userRule} takes precedence (${effects[list]})`,
+						),
 				),
 		),
 	);
@@ -308,8 +354,11 @@ export const checkAgyAllowRules = async (
 		: {
 				label,
 				status: 'warn',
-				detail: [summary, '利用者の agy の設定に負けるルール:', ...overridden].join('\n'),
-				hint: '~/.gemini/antigravity-cli/settings.json の permissions の deny・ask を見直すか、そのツールを使わない前提でレビューを頼む（agy は deny・ask を許可より優先する）',
+				detail: [summary, t('利用者の agy の設定に負けるルール:', 'Rules overridden by your own agy settings:'), ...overridden].join('\n'),
+				hint: t(
+					'~/.gemini/antigravity-cli/settings.json の permissions の deny・ask を見直すか、そのツールを使わない前提でレビューを頼む（agy は deny・ask を許可より優先する）',
+					'Review permissions.deny and permissions.ask in ~/.gemini/antigravity-cli/settings.json, or request reviews on the assumption that the tool is not used (agy gives deny and ask precedence over allow)',
+				),
 			};
 };
 
@@ -325,8 +374,11 @@ const checkHead = async (root: string): Promise<CheckResult> => {
 		: {
 				label: 'git',
 				status: 'fail',
-				detail: `${root}（コミットが 1 つもありません。Run は HEAD を起点にする）`,
-				hint: '最初のコミットを作る',
+				detail: t(
+					`${root}（コミットが 1 つもありません。Run は HEAD を起点にする）`,
+					`${root} (there are no commits; a Run starts from HEAD)`,
+				),
+				hint: t('最初のコミットを作る', 'Create the first commit'),
 			};
 };
 
@@ -339,10 +391,13 @@ const checkConfig = async (
 		return {
 			config,
 			result: {
-				label: '設定',
+				label: t('設定', 'Configuration'),
 				status: 'ok',
 				detail: [
-					exists ? PROJECT_CONFIG_PATH : `${PROJECT_CONFIG_PATH} なし（既定値）`,
+					exists ? PROJECT_CONFIG_PATH : t(
+						`${PROJECT_CONFIG_PATH} なし（既定値）`,
+						`no ${PROJECT_CONFIG_PATH} (defaults)`,
+					),
 					...describeConfig(config),
 				].join('\n'),
 			},
@@ -351,10 +406,10 @@ const checkConfig = async (
 		return {
 			config: null,
 			result: {
-				label: '設定',
+				label: t('設定', 'Configuration'),
 				status: 'fail',
 				detail: errorMessage(error),
-				hint: `${PROJECT_CONFIG_PATH} を直す`,
+				hint: t(`${PROJECT_CONFIG_PATH} を直す`, `Fix ${PROJECT_CONFIG_PATH}`),
 			},
 		};
 	}
@@ -365,14 +420,17 @@ const userSettingsPath = (): string =>
 	join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
 
 const checkAllowRule = async (root: string): Promise<CheckResult> => {
-	const label = '権限の allow';
+	const label = t('権限の allow', 'Permission allow rule');
 	// dist の外（開発中の bun src/...）からはプラグインのキャッシュの場所が分からない
 	const sample = scriptCommand('start-run');
 	if (sample.includes('${CLAUDE_PLUGIN_ROOT}')) {
 		return {
 			label,
 			status: 'warn',
-			detail: 'dist の外から実行されたので、script の場所が分からず確かめていません',
+			detail: t(
+				'dist の外から実行されたので、script の場所が分からず確かめていません',
+				'Not checked: this was run from outside dist, so the location of the scripts is unknown',
+			),
 		};
 	}
 	const paths = [
@@ -384,30 +442,39 @@ const checkAllowRule = async (root: string): Promise<CheckResult> => {
 		paths.map(async (path) => ({ path, text: await readTextIfExists(path) })),
 	);
 	const { match, unreadable } = findAllowRule(files, `${sample} --task x`);
-	const notes = unreadable.map((path) => `JSON として読めません: ${path}`);
+	const notes = unreadable.map((path) => t(`JSON として読めません: ${path}`, `Cannot be read as JSON: ${path}`));
 	// 読めない設定ファイルは Claude Code にも無視され、そこに書いた権限も効かない
-	const fixUnreadable = `JSON の書き間違い（末尾のカンマ・引用符の閉じ忘れなど）を直す: ${unreadable.join(', ')}`;
+	const fixUnreadable = t(
+		`JSON の書き間違い（末尾のカンマ・引用符の閉じ忘れなど）を直す: ${unreadable.join(', ')}`,
+		`Fix the JSON mistake (a trailing comma, an unclosed quote and so on): ${unreadable.join(', ')}`,
+	);
 	if (match !== null) {
 		return unreadable.length > 0
 			? {
 					label,
 					status: 'warn',
-					detail: [`${match.rule}（${match.path}）`, ...notes].join('\n'),
+					detail: [t(`${match.rule}（${match.path}）`, `${match.rule} (${match.path})`), ...notes].join('\n'),
 					hint: fixUnreadable,
 				}
-			: { label, status: 'ok', detail: `${match.rule}（${match.path}）` };
+			: { label, status: 'ok', detail: t(`${match.rule}（${match.path}）`, `${match.rule} (${match.path})`) };
 	}
 	return {
 		label,
 		status: 'warn',
 		detail: [
-			`script の実行を許可する規則が見つかりません（ループの途中で確認が出ます）: ${sample}`,
+			t(
+				`script の実行を許可する規則が見つかりません（ループの途中で確認が出ます）: ${sample}`,
+				`No rule permits running the scripts (you will be prompted in the middle of the loop): ${sample}`,
+			),
 			...notes,
 		].join('\n'),
 		hint: [
-			`.claude/settings.json か .claude/settings.local.json の permissions.allow に "Bash(bun */.claude/plugins/cache/review-loop/review-loop/*/dist/*)" を足す`,
+			t(
+				`.claude/settings.json か .claude/settings.local.json の permissions.allow に "Bash(bun */.claude/plugins/cache/review-loop/review-loop/*/dist/*)" を足す`,
+				`Add "Bash(bun */.claude/plugins/cache/review-loop/review-loop/*/dist/*)" to permissions.allow in .claude/settings.json or .claude/settings.local.json`,
+			),
 			...(unreadable.length > 0 ? [fixUnreadable] : []),
-		].join('。'),
+		].join(t('。', '. ')),
 	};
 };
 
@@ -418,13 +485,16 @@ const checkCommand = async (
 	run: boolean,
 ): Promise<CheckResult> => {
 	if (command === null) {
-		return { label, status: 'ok', detail: '未設定（規約ファイルの決まりに従う）' };
+		return { label, status: 'ok', detail: t('未設定（規約ファイルの決まりに従う）', 'not set (follow the convention files)') };
 	}
 	if (!run) {
 		return {
 			label,
 			status: 'ok',
-			detail: `${command}（実行はしていません。--run-commands で実行して確かめる）`,
+			detail: t(
+				`${command}（実行はしていません。--run-commands で実行して確かめる）`,
+				`${command} (not run; use --run-commands to run it and check)`,
+			),
 		};
 	}
 	const result = await runProcess('sh', ['-c', command], {
@@ -432,7 +502,7 @@ const checkCommand = async (
 		timeoutMs: COMMAND_TIMEOUT_MS,
 	});
 	if (result.exitCode === 0) {
-		return { label, status: 'ok', detail: `${command}（成功）` };
+		return { label, status: 'ok', detail: t(`${command}（成功）`, `${command} (succeeded)`) };
 	}
 	const tail = `${result.stdout}${result.stderr}`
 		.trimEnd()
@@ -443,22 +513,31 @@ const checkCommand = async (
 		label,
 		status: 'fail',
 		detail: [
-			`${command}（${result.timedOut ? '打ち切り' : `exit ${result.exitCode}`}）`,
+			t(
+				`${command}（${result.timedOut ? '打ち切り' : `exit ${result.exitCode}`}）`,
+				`${command} (${result.timedOut ? 'timed out' : `exit ${result.exitCode}`})`,
+			),
 			...tail,
 		].join('\n'),
-		hint: 'コマンドか、それが失敗する原因を直す（Run 中も実装と修正のたびに実行される）',
+		hint: t(
+			'コマンドか、それが失敗する原因を直す（Run 中も実装と修正のたびに実行される）',
+			'Fix the command or the cause of the failure (it also runs after every implementation and fix during a Run)',
+		),
 	};
 };
 
 const checkRuns = async (workDir: string): Promise<CheckResult> => {
-	const label = '残っている Run';
+	const label = t('残っている Run', 'Leftover Runs');
 	const { states, invalid } = await listRunStates(workDir);
 	if (invalid.length > 0) {
 		return {
 			label,
 			status: 'fail',
-			detail: `読めない状態ファイルがあります（新しい Run を始められません）: ${invalid.join(', ')}`,
-			hint: 'ファイルを直すか退避する',
+			detail: t(
+				`読めない状態ファイルがあります（新しい Run を始められません）: ${invalid.join(', ')}`,
+				`Some state files cannot be read (a new Run cannot be started): ${invalid.join(', ')}`,
+			),
+			hint: t('ファイルを直すか退避する', 'Fix or move the files'),
 		};
 	}
 	const active = findActiveRuns(states);
@@ -466,13 +545,19 @@ const checkRuns = async (workDir: string): Promise<CheckResult> => {
 		return {
 			label,
 			status: 'warn',
-			detail: `進行中の Run があります（終えるまで新しい Run を始められません）: ${active
+			detail: t(
+				`進行中の Run があります（終えるまで新しい Run を始められません）: ${active
 				.map((state) => `${state.runId}（${PHASE_LABELS[state.phase]}）`)
 				.join(', ')}`,
-			hint: `続けるか、${scriptCommand('finish-run')} --run <run-id> --abort で中止する`,
+				`A Run is in progress (a new Run cannot be started until it ends): ${active.map((state) => `${state.runId} (${PHASE_LABELS[state.phase]})`).join(', ')}`,
+			),
+			hint: t(
+				`続けるか、${scriptCommand('finish-run')} --run <run-id> --abort で中止する`,
+				`Continue it, or abort it with ${scriptCommand('finish-run')} --run <run-id> --abort`,
+			),
 		};
 	}
-	return { label, status: 'ok', detail: 'なし' };
+	return { label, status: 'ok', detail: t('なし', 'none') };
 };
 
 export const formatReport = (results: readonly CheckResult[]): string => {
@@ -487,17 +572,22 @@ export const formatReport = (results: readonly CheckResult[]): string => {
 		results.filter((result) => result.status === status).length;
 	lines.push(
 		'',
-		`結果: NG ${count('fail')} 件 / 注意 ${count('warn')} 件 / OK ${count('ok')} 件`,
+		t(
+			`結果: NG ${count('fail')} 件 / 注意 ${count('warn')} 件 / OK ${count('ok')} 件`,
+			`Result: NG ${count('fail')} / WARN ${count('warn')} / OK ${count('ok')}`,
+		),
 	);
 	return lines.join('\n');
 };
 
 export const main = async (args: readonly string[]): Promise<void> => {
-	const { switches } = parseFlags(args, {
-		valueFlags: [],
+	const { values, switches } = parseFlags(args, {
+		valueFlags: ['--language'],
 		switchFlags: ['--run-commands'],
-		usage: `Usage: ${scriptCommand('doctor')} [--run-commands]`,
+		usage: `Usage: ${scriptCommand('doctor')} [--run-commands] [--language <ja|en>]`,
 	});
+	// 言語は入口（run-main.ts）が決めている。ここでは値の間違いだけを報告する
+	parseLanguage(values.get('--language'));
 	const cwd = process.cwd();
 	const results: CheckResult[] = [checkBun()];
 	const root = await findRepoRoot(cwd);
@@ -509,8 +599,11 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		results.push({
 			label: 'git',
 			status: 'fail',
-			detail: `git リポジトリの外です（${cwd}）。設定・権限・Run は確かめていません`,
-			hint: '対象のリポジトリの中で実行する',
+			detail: t(
+				`git リポジトリの外です（${cwd}）。設定・権限・Run は確かめていません`,
+				`Not inside a git repository (${cwd}). The configuration, permissions and Runs were not checked`,
+			),
+			hint: t('対象のリポジトリの中で実行する', 'Run this inside the target repository'),
 		});
 	} else {
 		results.push(await checkHead(root));
@@ -526,7 +619,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 			const run = switches.has('--run-commands');
 			results.push(
 				await checkCommand('lint', config.lintCommand, root, run),
-				await checkCommand('テスト', config.testCommand, root, run),
+				await checkCommand(t('テスト', 'tests'), config.testCommand, root, run),
 			);
 		}
 		results.push(await checkRuns(workspaceFor(root).workDir));

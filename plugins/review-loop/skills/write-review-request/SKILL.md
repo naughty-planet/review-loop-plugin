@@ -1,7 +1,7 @@
 ---
 name: write-review-request
-description: 別のLLMやセッションへ変更を引き継ぐレビュー依頼書を、会話とgitの差分から作成してチャットに出力する（`--out <path>` ならそのファイルに書く）。レビュー用の資料・依頼書の作成を求められた場合と、review-loop の 1 回目の依頼書に使う。
-argument-hint: "[--out <保存先のパス>] [--language <ja|en>] [補足指示]"
+description: Writes a review request that hands a change over to another LLM or session, based on the conversation and the git diff, and prints it in the chat (or writes it to a file with `--out <path>`). Use when asked to prepare review material or a review request (「レビュー依頼書を作って」), and for the first-round request in review-loop.
+argument-hint: "[--out <path>] [--language <ja|en>] [extra instructions]"
 ---
 
 # Write Review Request

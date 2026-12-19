@@ -5,13 +5,13 @@
 		"url": "https://github.com/naughty-planet"
 	},
 	"metadata": {
-		"description": "Claude が実装し、Codex・agy（Antigravity CLI）がレビューし、対応すべき指摘が無くなるまで往復させる Claude Code プラグイン"
+		"description": "A Claude Code plugin that loops implementation by Claude and review by Codex and/or Gemini (via Antigravity CLI) until no findings need action"
 	},
 	"plugins": [
 		{
 			"name": "review-loop",
 			"source": "./plugins/review-loop",
-			"description": "実装 → Codex・agy（Antigravity CLI）のレビュー → 精査・修正 → 差分のみの再レビューを、対応すべき指摘が無くなるまで往復させ、コミットの確認まで行う。Stop フックで途中で止まらないようにする",
+			"description": "Implementation -> review by Codex and/or Gemini (via Antigravity CLI) -> triage and fixes -> re-review of the diff only, repeated until no findings need action, through to commit confirmation. A Stop hook keeps the loop from stopping midway. Output in Japanese or English",
 			"version": "0.7.0",
 			"category": "development"
 		}

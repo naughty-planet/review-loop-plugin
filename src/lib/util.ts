@@ -1,5 +1,6 @@
 import { dirname } from 'node:path';
 import * as v from 'valibot';
+import { t } from './i18n';
 
 export const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
@@ -22,13 +23,19 @@ export const parseJsonWith = <TSchema extends v.GenericSchema>(
 		data = JSON.parse(text);
 	} catch (error) {
 		throw new Error(
-			`${label} を JSON として読めません: ${errorMessage(error)}`,
+			t(
+				`${label} を JSON として読めません: ${errorMessage(error)}`,
+				`Cannot read ${label} as JSON: ${errorMessage(error)}`,
+			),
 		);
 	}
 	const result = v.safeParse(schema, data);
 	if (!result.success) {
 		throw new Error(
-			`${label} の形式が不正です: ${formatIssues(result.issues)}`,
+			t(
+				`${label} の形式が不正です: ${formatIssues(result.issues)}`,
+				`${label} is invalid: ${formatIssues(result.issues)}`,
+			),
 		);
 	}
 	return result.output;
@@ -77,7 +84,7 @@ export const parseFlags = (
 			continue;
 		}
 		if (!spec.valueFlags.includes(flag)) {
-			throw new Error(`${spec.usage}\n不明な引数: ${flag}`);
+			throw new Error(t(`${spec.usage}\n不明な引数: ${flag}`, `${spec.usage}\nUnknown argument: ${flag}`));
 		}
 		const value = args[index + 1];
 		if (value === undefined || value.startsWith('--') || values.has(flag)) {
@@ -95,7 +102,10 @@ export const parsePositiveInteger = (
 ): number | undefined => {
 	if (value === undefined) return undefined;
 	if (!/^\d+$/.test(value) || Number(value) < 1) {
-		throw new Error(`${label} は 1 以上の整数で指定してください: ${value}`);
+		throw new Error(t(
+			`${label} は 1 以上の整数で指定してください: ${value}`,
+			`${label} must be an integer of 1 or more: ${value}`,
+		));
 	}
 	return Number(value);
 };
@@ -107,15 +117,5 @@ export const parseBooleanValue = (
 	if (value === undefined) return undefined;
 	if (value === 'true') return true;
 	if (value === 'false') return false;
-	throw new Error(`${label} は true か false で指定してください: ${value}`);
-};
-
-/** CLI の入口。失敗はメッセージだけを stderr に出し、終了コード 1 にする */
-export const runMain = async (main: () => Promise<void>): Promise<void> => {
-	try {
-		await main();
-	} catch (error) {
-		console.error(errorMessage(error));
-		process.exitCode = 1;
-	}
+	throw new Error(t(`${label} は true か false で指定してください: ${value}`, `${label} must be true or false: ${value}`));
 };

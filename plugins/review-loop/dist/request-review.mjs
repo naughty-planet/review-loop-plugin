@@ -6,7 +6,7 @@ import { join as join6 } from "path";
 // plugins/review-loop/skills/perform-code-review/SKILL.md
 var SKILL_default = `---
 name: perform-code-review
-description: \u30EC\u30D3\u30E5\u30A2\u30FC\u5074\u306E\u624B\u9806\u3002\u4F9D\u983C\u66F8\u3068\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\uFF08\u30B3\u30DF\u30C3\u30C8\u7BC4\u56F2\u30FB\u30C4\u30EA\u30FC \u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u30FB\u4F5C\u696D\u30C4\u30EA\u30FC\uFF09\u3092\u53D7\u3051\u53D6\u308A\u3001\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u5909\u66F4\u3092\u7CBE\u67FB\u3057\u3066\u3001\u91CD\u5927\u5EA6\u3068\u6839\u62E0\u306E\u51FA\u6240\u3092\u4ED8\u3051\u305F\u6240\u898B\u3092\u8FD4\u3059\u3002\u4EBA\u3084\u30B5\u30D6\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304B\u3089\u306E\u30EC\u30D3\u30E5\u30FC\u4F9D\u983C\u306B\u4F7F\u3046\u3002review-loop \u3067\u306F\u3001\u3053\u306E\u672C\u6587\u304C\u30EC\u30D3\u30E5\u30A2\u30FC\uFF08Codex\u30FBagy\uFF09\u3078\u306E\u30EC\u30D3\u30E5\u30FC\u4F9D\u983C\u306B\u57CB\u3081\u8FBC\u307E\u308C\u308B\u3002\u4F9D\u983C\u66F8\u306E\u4F5C\u6210\u306F write-review-request\u3002
+description: The reviewer's procedure. Takes a review request and a target (commit range, tree snapshot or working tree), examines the change read-only, and returns findings with a severity and the source of the evidence. Use for review requests from a person or a subagent (\u300C\u3053\u306E\u5909\u66F4\u3092\u30EC\u30D3\u30E5\u30FC\u3057\u3066\u300D). In review-loop, this body is embedded in the request sent to the reviewers (Codex, agy). To write a review request, use write-review-request.
 ---
 
 # Perform Code Review
@@ -875,6 +875,26 @@ var writeText = async (path, text) => {
 var writeJson = (path, data) => writeText(path, `${JSON.stringify(data, null, "\t")}
 `);
 
+// src/lib/i18n.ts
+var LANGUAGES = ["ja", "en"];
+var DEFAULT_LANGUAGE = "ja";
+var current = DEFAULT_LANGUAGE;
+var setLanguage = (language) => {
+  current = language;
+};
+var isLanguage = (value) => LANGUAGES.includes(value);
+var t = (ja, en) => current === "en" ? en : ja;
+var localizedRecord = (ja, en) => {
+  const record = {};
+  for (const key of Object.keys(ja)) {
+    Object.defineProperty(record, key, {
+      enumerable: true,
+      get: () => t(ja[key], en[key])
+    });
+  }
+  return record;
+};
+
 // src/lib/util.ts
 import { dirname } from "path";
 var errorMessage = (error) => error instanceof Error ? error.message : String(error);
@@ -887,11 +907,11 @@ var parseJsonWith = (schema, text, label) => {
   try {
     data = JSON.parse(text);
   } catch (error) {
-    throw new Error(`${label} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`);
+    throw new Error(t(`${label} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot read ${label} as JSON: ${errorMessage(error)}`));
   }
   const result = safeParse(schema, data);
   if (!result.success) {
-    throw new Error(`${label} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`);
+    throw new Error(t(`${label} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`, `${label} is invalid: ${formatIssues(result.issues)}`));
   }
   return result.output;
 };
@@ -915,8 +935,9 @@ var parseFlags = (args, spec) => {
       continue;
     }
     if (!spec.valueFlags.includes(flag)) {
-      throw new Error(`${spec.usage}
-\u4E0D\u660E\u306A\u5F15\u6570: ${flag}`);
+      throw new Error(t(`${spec.usage}
+\u4E0D\u660E\u306A\u5F15\u6570: ${flag}`, `${spec.usage}
+Unknown argument: ${flag}`));
     }
     const value = args[index + 1];
     if (value === undefined || value.startsWith("--") || values.has(flag)) {
@@ -931,7 +952,7 @@ var parsePositiveInteger = (value, label) => {
   if (value === undefined)
     return;
   if (!/^\d+$/.test(value) || Number(value) < 1) {
-    throw new Error(`${label} \u306F 1 \u4EE5\u4E0A\u306E\u6574\u6570\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`);
+    throw new Error(t(`${label} \u306F 1 \u4EE5\u4E0A\u306E\u6574\u6570\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`, `${label} must be an integer of 1 or more: ${value}`));
   }
   return Number(value);
 };
@@ -942,15 +963,7 @@ var parseBooleanValue = (value, label) => {
     return true;
   if (value === "false")
     return false;
-  throw new Error(`${label} \u306F true \u304B false \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`);
-};
-var runMain = async (main) => {
-  try {
-    await main();
-  } catch (error) {
-    console.error(errorMessage(error));
-    process.exitCode = 1;
-  }
+  throw new Error(t(`${label} \u306F true \u304B false \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`, `${label} must be true or false: ${value}`));
 };
 
 // src/lib/config.ts
@@ -965,22 +978,18 @@ var REASONING_EFFORTS = [
   "xhigh"
 ];
 var AGY_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
-var LANGUAGES = ["ja", "en"];
-var LANGUAGE_LABELS = {
-  ja: "\u65E5\u672C\u8A9E",
-  en: "\u82F1\u8A9E\uFF08English\uFF09"
-};
+var LANGUAGE_LABELS = localizedRecord({ ja: "\u65E5\u672C\u8A9E", en: "\u82F1\u8A9E\uFF08English\uFF09" }, { ja: "Japanese", en: "English" });
 var DEFAULT_CONVENTION_FILES = [
   "AGENTS.md",
   "CLAUDE.md",
   ".claude/CLAUDE.md"
 ];
-var RepoRelativePathSchema = pipe(string(), minLength(1), check((path) => !path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes(".."), "\u30EA\u30DD\u30B8\u30C8\u30EA\u30EB\u30FC\u30C8\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u3001.. \u3092\u542B\u307E\u306A\u3044\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044"));
+var RepoRelativePathSchema = pipe(string(), minLength(1), check((path) => !path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes(".."), () => t("\u30EA\u30DD\u30B8\u30C8\u30EA\u30EB\u30FC\u30C8\u304B\u3089\u306E\u76F8\u5BFE\u30D1\u30B9\u3067\u3001.. \u3092\u542B\u307E\u306A\u3044\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044", "must be a path relative to the repository root, without ..")));
 var NonEmptyStringSchema = pipe(string(), minLength(1));
-var AgyReadPathSchema = pipe(string(), check((path) => path === "~" || path.startsWith("~/") || path.startsWith("/"), "\u7D76\u5BFE\u30D1\u30B9\u304B ~/ \u3067\u59CB\u307E\u308B\u30D1\u30B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044"), check((path) => !/[*()]/.test(path), "* \u3068\u62EC\u5F27\u306F\u4F7F\u3048\u307E\u305B\u3093\uFF08agy \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\u306B 1 \u3064\u306E\u5834\u6240\u3068\u3057\u3066\u6E21\u3057\u307E\u3059\uFF09"));
-var AgyLinkPathSchema = pipe(RepoRelativePathSchema, check((path) => path.split(/[\\/]/)[0] !== ".git", ".git \u306E\u4E2D\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093"));
+var AgyReadPathSchema = pipe(string(), check((path) => path === "~" || path.startsWith("~/") || path.startsWith("/"), () => t("\u7D76\u5BFE\u30D1\u30B9\u304B ~/ \u3067\u59CB\u307E\u308B\u30D1\u30B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044", "must be an absolute path or start with ~/")), check((path) => !/[*()]/.test(path), () => t("* \u3068\u62EC\u5F27\u306F\u4F7F\u3048\u307E\u305B\u3093\uFF08agy \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\u306B 1 \u3064\u306E\u5834\u6240\u3068\u3057\u3066\u6E21\u3057\u307E\u3059\uFF09", "* and parentheses are not allowed (the path is passed to an agy permission rule as a single location)")));
+var AgyLinkPathSchema = pipe(RepoRelativePathSchema, check((path) => path.split(/[\\/]/)[0] !== ".git", () => t(".git \u306E\u4E2D\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093", "paths inside .git are not allowed")));
 var AGY_ALLOW_RULE_PATTERN = /^mcp\([^\s/()*,]+\/(?:\*|[^\s()*,]+)\)$/;
-var AgyAllowRuleSchema = pipe(string(), regex(AGY_ALLOW_RULE_PATTERN, "mcp(\u30B5\u30FC\u30D0\u30FC/\u30C4\u30FC\u30EB) \u304B mcp(\u30B5\u30FC\u30D0\u30FC/*) \u306E\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08mcp(*) \u3068\u3001command\u30FBread_url \u306A\u3069 mcp \u4EE5\u5916\u306E\u64CD\u4F5C\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\uFF09"));
+var AgyAllowRuleSchema = pipe(string(), regex(AGY_ALLOW_RULE_PATTERN, () => t("mcp(\u30B5\u30FC\u30D0\u30FC/\u30C4\u30FC\u30EB) \u304B mcp(\u30B5\u30FC\u30D0\u30FC/*) \u306E\u5F62\u306B\u3057\u3066\u304F\u3060\u3055\u3044\uFF08mcp(*) \u3068\u3001command\u30FBread_url \u306A\u3069 mcp \u4EE5\u5916\u306E\u64CD\u4F5C\u306F\u6307\u5B9A\u3067\u304D\u307E\u305B\u3093\uFF09", "must be mcp(server/tool) or mcp(server/*) (mcp(*) and non-MCP actions such as command and read_url are not allowed)")));
 var CodexConfigSchema = strictObject({
   model: nullable(NonEmptyStringSchema),
   reasoningEffort: nullable(picklist(REASONING_EFFORTS))
@@ -992,7 +1001,7 @@ var AgyConfigSchema = strictObject({
   linkPaths: array(AgyLinkPathSchema),
   allowRules: array(AgyAllowRuleSchema)
 });
-var ReviewersSchema = pipe(array(picklist(REVIEWER_IDS)), minLength(1, "\u30EC\u30D3\u30E5\u30A2\u30FC\u3092 1 \u3064\u4EE5\u4E0A\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044"), check((ids) => new Set(ids).size === ids.length, "\u540C\u3058\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059"));
+var ReviewersSchema = pipe(array(picklist(REVIEWER_IDS)), minLength(1, () => t("\u30EC\u30D3\u30E5\u30A2\u30FC\u3092 1 \u3064\u4EE5\u4E0A\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044", "specify at least one reviewer")), check((ids) => new Set(ids).size === ids.length, () => t("\u540C\u3058\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059", "the same reviewer is listed more than once")));
 var ReviewLoopConfigSchema = object({
   reviewers: ReviewersSchema,
   codex: CodexConfigSchema,
@@ -1011,7 +1020,7 @@ var DEFAULT_CONFIG2 = {
   reviewers: ["codex"],
   codex: { model: null, reasoningEffort: null },
   agy: { model: null, effort: null, readPaths: [], linkPaths: [], allowRules: [] },
-  language: "ja",
+  language: DEFAULT_LANGUAGE,
   maxRounds: 5,
   autoCommit: false,
   timeoutMinutes: 30,
@@ -1034,7 +1043,7 @@ var definedEntries = (value) => Object.fromEntries(Object.entries(value ?? {}).f
 var applyConfigOverrides = (fileConfig, overrides) => {
   const parsedFile = safeParse(ProjectConfigFileSchema, fileConfig);
   if (!parsedFile.success || Array.isArray(fileConfig)) {
-    throw new Error(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${parsedFile.success ? "JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044" : formatIssues(parsedFile.issues)}`);
+    throw new Error(t(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${parsedFile.success ? "JSON \u306E\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u306B\u3057\u3066\u304F\u3060\u3055\u3044" : formatIssues(parsedFile.issues)}`, `${PROJECT_CONFIG_PATH} is invalid: ${parsedFile.success ? "it must be a JSON object" : formatIssues(parsedFile.issues)}`));
   }
   const {
     $schema: _,
@@ -1045,7 +1054,7 @@ var applyConfigOverrides = (fileConfig, overrides) => {
     ...fromFile
   } = parsedFile.output;
   if (model !== undefined && fileCodex?.model !== undefined || reasoningEffort !== undefined && fileCodex?.reasoningEffort !== undefined) {
-    throw new Error(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: \u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306E model / reasoningEffort \u306F codex.model / codex.reasoningEffort \u306E\u53E4\u3044\u66F8\u304D\u65B9\u3067\u3059\u3002\u3069\u3061\u3089\u304B\u4E00\u65B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(t(`${PROJECT_CONFIG_PATH} \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: \u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u306E model / reasoningEffort \u306F codex.model / codex.reasoningEffort \u306E\u53E4\u3044\u66F8\u304D\u65B9\u3067\u3059\u3002\u3069\u3061\u3089\u304B\u4E00\u65B9\u306B\u3057\u3066\u304F\u3060\u3055\u3044`, `${PROJECT_CONFIG_PATH} is invalid: top-level model / reasoningEffort are the old notation for codex.model / codex.reasoningEffort. Use only one of them`));
   }
   const { codex: overrideCodex, agy: overrideAgy, ...rest } = overrides;
   const result = safeParse(ReviewLoopConfigSchema, {
@@ -1065,7 +1074,7 @@ var applyConfigOverrides = (fileConfig, overrides) => {
     }
   });
   if (!result.success) {
-    throw new Error(`review-loop \u306E\u8A2D\u5B9A\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`);
+    throw new Error(t(`review-loop \u306E\u8A2D\u5B9A\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(result.issues)}`, `The review-loop configuration is invalid: ${formatIssues(result.issues)}`));
   }
   return result.output;
 };
@@ -1092,7 +1101,7 @@ var loadConfig = async (repoRoot, overrides = {}) => {
     try {
       data = JSON.parse(text);
     } catch (error) {
-      throw new Error(`${PROJECT_CONFIG_PATH} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`);
+      throw new Error(t(`${PROJECT_CONFIG_PATH} \u3092 JSON \u3068\u3057\u3066\u8AAD\u3081\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot read ${PROJECT_CONFIG_PATH} as JSON: ${errorMessage(error)}`));
     }
   }
   return applyConfigOverrides(data, overrides);
@@ -1114,18 +1123,18 @@ var REVIEWER_LABELS = {
 var reviewerSettings = (config, id) => id === "codex" ? { model: config.codex.model, effort: config.codex.reasoningEffort } : { model: config.agy.model, effort: config.agy.effort };
 var describeReviewerConfig = (config, id) => {
   const { model, effort } = reviewerSettings(config, id);
-  return `${REVIEWER_LABELS[id]}\uFF08\u30E2\u30C7\u30EB ${model ?? "\u65E2\u5B9A"} / effort ${effort ?? "\u65E2\u5B9A"}\uFF09`;
+  return t(`${REVIEWER_LABELS[id]}\uFF08\u30E2\u30C7\u30EB ${model ?? "\u65E2\u5B9A"} / effort ${effort ?? "\u65E2\u5B9A"}\uFF09`, `${REVIEWER_LABELS[id]} (model ${model ?? "default"} / effort ${effort ?? "default"})`);
 };
 var describeConfig = (config) => [
-  `- \u30EC\u30D3\u30E5\u30A2\u30FC: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join("\u3001")}`,
+  t(`- \u30EC\u30D3\u30E5\u30A2\u30FC: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join("\u3001")}`, `- Reviewers: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join(", ")}`),
   ...config.reviewers.includes("agy") && (config.agy.readPaths.length > 0 || config.agy.linkPaths.length > 0) ? [
-    `- agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240: \u8AAD\u307F\u53D6\u308A ${config.agy.readPaths.join(", ") || "\u306A\u3057"} / \u8907\u88FD ${config.agy.linkPaths.join(", ") || "\u306A\u3057"}`
+    t(`- agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240: \u8AAD\u307F\u53D6\u308A ${config.agy.readPaths.join(", ") || "\u306A\u3057"} / \u8907\u88FD ${config.agy.linkPaths.join(", ") || "\u306A\u3057"}`, `- Locations exposed to agy's sandbox: read ${config.agy.readPaths.join(", ") || "none"} / duplicate ${config.agy.linkPaths.join(", ") || "none"}`)
   ] : [],
-  ...config.reviewers.includes("agy") && config.agy.allowRules.length > 0 ? [`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${config.agy.allowRules.join(", ")}`] : [],
-  `- \u8A2D\u5B9A: \u6700\u5927 ${config.maxRounds} \u30E9\u30A6\u30F3\u30C9 / autoCommit ${config.autoCommit} / \u6253\u3061\u5207\u308A ${config.timeoutMinutes} \u5206`,
-  `- \u8A00\u8A9E: ${LANGUAGE_LABELS[config.language]}\uFF08\u4F9D\u983C\u66F8\u30FB\u6240\u898B\u30FB\u5BFE\u5FDC\u8868\u306E note\u30FB\u4F9D\u983C\u8005\u3078\u306E\u5831\u544A\uFF09`,
-  `- lint: ${config.lintCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"} / \u30C6\u30B9\u30C8: ${config.testCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"}`,
-  `- \u7BC4\u56F2\u5916\u306E\u8A18\u9332\u5148: ${config.outOfScopeFile}`
+  ...config.reviewers.includes("agy") && config.agy.allowRules.length > 0 ? [t(`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${config.agy.allowRules.join(", ")}`, `- Permission rules passed to agy: ${config.agy.allowRules.join(", ")}`)] : [],
+  t(`- \u8A2D\u5B9A: \u6700\u5927 ${config.maxRounds} \u30E9\u30A6\u30F3\u30C9 / autoCommit ${config.autoCommit} / \u6253\u3061\u5207\u308A ${config.timeoutMinutes} \u5206`, `- Settings: up to ${config.maxRounds} rounds / autoCommit ${config.autoCommit} / timeout ${config.timeoutMinutes} min`),
+  t(`- \u8A00\u8A9E: ${LANGUAGE_LABELS[config.language]}\uFF08\u4F9D\u983C\u66F8\u30FB\u6240\u898B\u30FB\u5BFE\u5FDC\u8868\u306E note\u30FB\u4F9D\u983C\u8005\u3078\u306E\u5831\u544A\uFF09`, `- Language: ${LANGUAGE_LABELS[config.language]} (review request, findings, disposition notes, reports to the user)`),
+  t(`- lint: ${config.lintCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"} / \u30C6\u30B9\u30C8: ${config.testCommand ?? "\u672A\u8A2D\u5B9A\uFF08\u898F\u7D04\u30D5\u30A1\u30A4\u30EB\u306B\u5F93\u3046\uFF09"}`, `- lint: ${config.lintCommand ?? "not set (follow the convention files)"} / tests: ${config.testCommand ?? "not set (follow the convention files)"}`),
+  t(`- \u7BC4\u56F2\u5916\u306E\u8A18\u9332\u5148: ${config.outOfScopeFile}`, `- Out-of-scope file: ${config.outOfScopeFile}`)
 ];
 
 // src/lib/state.ts
@@ -1206,7 +1215,7 @@ var createGitRunner = (cwd, baseEnv = {}) => async (args, env = {}) => {
 var runGitOrThrow = async (git, args, env) => {
   const result = await git(args, env);
   if (result.exitCode !== 0) {
-    throw new Error(`git ${args.join(" ")} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+    throw new Error(t(`git ${args.join(" ")} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git ${args.join(" ")} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
   }
   return result.stdout;
 };
@@ -1235,7 +1244,7 @@ var hasDiff = async (git, from, to) => {
     return false;
   if (result.exitCode === 1)
     return true;
-  throw new Error(`git diff --quiet ${from} ${to} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+  throw new Error(t(`git diff --quiet ${from} ${to} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git diff --quiet ${from} ${to} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
 };
 var getDiffStat = async (git, from, to) => (await runGitOrThrow(git, ["diff", "--stat", from, to])).trimEnd();
 var revParse = async (git, ref) => (await runGitOrThrow(git, ["rev-parse", "--verify", ref])).trim();
@@ -1255,7 +1264,7 @@ var readTreeFile = async (git, tree, path) => {
     return result.stdout;
   if (result.exitCode === 128)
     return null;
-  throw new Error(`git cat-file blob ${tree}:${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+  throw new Error(t(`git cat-file blob ${tree}:${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git cat-file blob ${tree}:${path} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
 };
 var isIgnored = async (git, path) => {
   const result = await git(["check-ignore", "-q", "--no-index", path]);
@@ -1263,7 +1272,7 @@ var isIgnored = async (git, path) => {
     return true;
   if (result.exitCode === 1)
     return false;
-  throw new Error(`git check-ignore ${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`);
+  throw new Error(t(`git check-ignore ${path} \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${result.exitCode}\uFF09: ${result.stderr.trim()}`, `git check-ignore ${path} failed (exit ${result.exitCode}): ${result.stderr.trim()}`));
 };
 
 // src/lib/state.ts
@@ -1282,7 +1291,7 @@ var RUN_PHASES = [
   "done",
   "aborted"
 ];
-var PHASE_LABELS = {
+var PHASE_LABELS = localizedRecord({
   implementing: "\u5B9F\u88C5\u4E2D",
   reviewing: "\u30EC\u30D3\u30E5\u30FC\u5F85\u3061",
   triaging: "\u6240\u898B\u306E\u7CBE\u67FB\u5F85\u3061",
@@ -1293,7 +1302,18 @@ var PHASE_LABELS = {
   max_rounds: "\u30E9\u30A6\u30F3\u30C9\u4E0A\u9650\u306B\u5230\u9054",
   done: "\u5B8C\u4E86",
   aborted: "\u4E2D\u6B62"
-};
+}, {
+  implementing: "implementing",
+  reviewing: "waiting for the review",
+  triaging: "waiting for triage of the findings",
+  fixing: "fixing the findings",
+  ready_to_finish: "ready to prepare the commit",
+  awaiting_confirmation: "waiting for commit confirmation",
+  review_failed: "review failed",
+  max_rounds: "round limit reached",
+  done: "done",
+  aborted: "aborted"
+});
 var STOPPABLE_PHASES = new Set([
   "awaiting_confirmation",
   "review_failed",
@@ -1365,12 +1385,12 @@ var ensureWorkDir = async (workDir) => {
 };
 var readRunState = async (runId, workDir) => {
   if (!RUN_ID_PATTERN.test(runId)) {
-    throw new Error(`Run ID \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059\uFF08YYYY-MM-DD.HHmmss\uFF09: ${runId}`);
+    throw new Error(t(`Run ID \u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059\uFF08YYYY-MM-DD.HHmmss\uFF09: ${runId}`, `Invalid Run ID (expected YYYY-MM-DD.HHmmss): ${runId}`));
   }
   const text = await readTextIfExists(runFilePath(workDir, runId, STATE_FILE_NAME));
   const display = runFileDisplayPath(runId, STATE_FILE_NAME);
   if (text === null) {
-    throw new Error(`Run ${runId} \u306E\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093: ${display}`);
+    throw new Error(t(`Run ${runId} \u306E\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093: ${display}`, `Run ${runId} has no state file: ${display}`));
   }
   return parseJsonWith(RunStateSchema, text, display);
 };
@@ -1402,7 +1422,7 @@ var listRunStates = async (workDir) => {
     try {
       const state = parseJsonWith(RunStateSchema, text, path);
       if (state.runId !== entry.name)
-        throw new Error("Run ID \u306E\u4E0D\u4E00\u81F4");
+        throw new Error(t("Run ID \u306E\u4E0D\u4E00\u81F4", "Run ID mismatch"));
       listing.states.push(state);
     } catch {
       listing.invalid.push(runFileDisplayPath(entry.name, STATE_FILE_NAME));
@@ -1412,13 +1432,13 @@ var listRunStates = async (workDir) => {
   return listing;
 };
 var findActiveRuns = (states) => states.filter((state) => !TERMINAL_PHASES.has(state.phase));
-var resolveRunState = async (runId, workDir) => {
+var findRunState = async (runId, workDir) => {
   if (runId !== undefined) {
     return readRunState(runId, workDir);
   }
   const { states, invalid } = await listRunStates(workDir);
   if (invalid.length > 0) {
-    throw new Error(`\u8AAD\u3081\u306A\u3044\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u3059\uFF08${invalid.join(", ")}\uFF09\u3002\u9032\u884C\u4E2D\u306E Run \u3092\u898B\u843D\u3068\u3055\u306A\u3044\u3088\u3046\u3001--run <run-id> \u3092\u660E\u793A\u3059\u308B\u304B\u3001\u30D5\u30A1\u30A4\u30EB\u3092\u76F4\u3059\u304B\u9000\u907F\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(t(`\u8AAD\u3081\u306A\u3044\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u3059\uFF08${invalid.join(", ")}\uFF09\u3002\u9032\u884C\u4E2D\u306E Run \u3092\u898B\u843D\u3068\u3055\u306A\u3044\u3088\u3046\u3001--run <run-id> \u3092\u660E\u793A\u3059\u308B\u304B\u3001\u30D5\u30A1\u30A4\u30EB\u3092\u76F4\u3059\u304B\u9000\u907F\u3057\u3066\u304F\u3060\u3055\u3044`, `Some state files cannot be read (${invalid.join(", ")}). To avoid missing a Run in progress, pass --run <run-id>, or fix or move the files`));
   }
   const active = findActiveRuns(states);
   const only = active[0];
@@ -1426,15 +1446,20 @@ var resolveRunState = async (runId, workDir) => {
     return only;
   }
   if (active.length === 0) {
-    throw new Error(`\u9032\u884C\u4E2D\u306E Run \u304C\u3042\u308A\u307E\u305B\u3093\u3002${scriptCommand("start-run")} \u3067\u958B\u59CB\u3059\u308B\u304B\u3001--run <run-id> \u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(t(`\u9032\u884C\u4E2D\u306E Run \u304C\u3042\u308A\u307E\u305B\u3093\u3002${scriptCommand("start-run")} \u3067\u958B\u59CB\u3059\u308B\u304B\u3001--run <run-id> \u3092\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`, `No Run is in progress. Start one with ${scriptCommand("start-run")}, or pass --run <run-id>`));
   }
-  throw new Error(`\u9032\u884C\u4E2D\u306E Run \u304C\u8907\u6570\u3042\u308A\u307E\u3059\uFF08${active.map((state) => state.runId).join(", ")}\uFF09\u3002--run <run-id> \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`);
+  throw new Error(t(`\u9032\u884C\u4E2D\u306E Run \u304C\u8907\u6570\u3042\u308A\u307E\u3059\uFF08${active.map((state) => state.runId).join(", ")}\uFF09\u3002--run <run-id> \u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044`, `More than one Run is in progress (${active.map((state) => state.runId).join(", ")}). Choose one with --run <run-id>`));
+};
+var resolveRunState = async (runId, workDir) => {
+  const state = await findRunState(runId, workDir);
+  setLanguage(state.config.language);
+  return state;
 };
 var parsePicklistFlag = (options, value, flag) => {
   if (value === undefined)
     return;
   if (!options.includes(value)) {
-    throw new Error(`${flag} \u306F ${options.join(" | ")} \u306E\u3044\u305A\u308C\u304B\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`);
+    throw new Error(t(`${flag} \u306F ${options.join(" | ")} \u306E\u3044\u305A\u308C\u304B\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${value}`, `${flag} must be one of ${options.join(" | ")}: ${value}`));
   }
   return value;
 };
@@ -1446,11 +1471,11 @@ var parseAgyAllowRules = (value, flag = "--agy-allow-rule") => {
     return;
   const rules = value.split(",").map((item) => item.trim()).filter((item) => item !== "");
   if (rules.length === 0)
-    throw new Error(`${flag} \u304C\u7A7A\u3067\u3059`);
+    throw new Error(t(`${flag} \u304C\u7A7A\u3067\u3059`, `${flag} is empty`));
   for (const rule of rules) {
     const parsed = safeParse(AgyAllowRuleSchema, rule);
     if (!parsed.success) {
-      throw new Error(`${flag} \u306E ${rule} \u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`);
+      throw new Error(t(`${flag} \u306E ${rule} \u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`, `Invalid ${flag} value ${rule}: ${formatIssues(parsed.issues)}`));
     }
   }
   return rules;
@@ -1461,14 +1486,14 @@ var parseReviewerList = (value, flag = "--reviewers") => {
   return value.split(",").map((item) => item.trim()).filter((item) => item !== "").map((item) => {
     const id = parsePicklistFlag(REVIEWER_IDS, item, flag);
     if (id === undefined)
-      throw new Error(`${flag} \u304C\u7A7A\u3067\u3059`);
+      throw new Error(t(`${flag} \u304C\u7A7A\u3067\u3059`, `${flag} is empty`));
     return id;
   });
 };
 var resolveWorkspace = async (cwd = process.cwd()) => {
   const root = await findRepoRoot(cwd);
   if (root === null) {
-    throw new Error(`git \u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u73FE\u5728\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA: ${cwd}\uFF09`);
+    throw new Error(t(`git \u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u4E2D\u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\uFF08\u73FE\u5728\u306E\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA: ${cwd}\uFF09`, `Run this inside a git repository (current directory: ${cwd})`));
   }
   return workspaceFor(root);
 };
@@ -1479,15 +1504,8 @@ var REVIEW_VERDICTS = ["approve", "needs_attention"];
 var FINDING_SEVERITIES = ["critical", "important", "minor"];
 var FINDING_SCOPES = ["change", "pre_existing"];
 var EVIDENCE_KINDS = ["source", "measured", "inferred"];
-var SCOPE_LABELS = {
-  change: "\u4ECA\u56DE\u306E\u5909\u66F4",
-  pre_existing: "\u5909\u66F4\u524D\u304B\u3089\u306E\u554F\u984C"
-};
-var EVIDENCE_LABELS = {
-  source: "\u30BD\u30FC\u30B9\u78BA\u8A8D",
-  measured: "\u5B9F\u6E2C",
-  inferred: "\u63A8\u6E2C"
-};
+var SCOPE_LABELS = localizedRecord({ change: "\u4ECA\u56DE\u306E\u5909\u66F4", pre_existing: "\u5909\u66F4\u524D\u304B\u3089\u306E\u554F\u984C" }, { change: "this change", pre_existing: "pre-existing problem" });
+var EVIDENCE_LABELS = localizedRecord({ source: "\u30BD\u30FC\u30B9\u78BA\u8A8D", measured: "\u5B9F\u6E2C", inferred: "\u63A8\u6E2C" }, { source: "read in the source", measured: "measured", inferred: "inferred" });
 var LineNumberSchema = pipe(number(), integer(), minValue(0));
 var ReviewerFindingSchema = object({
   severity: picklist(FINDING_SEVERITIES),
@@ -1576,34 +1594,34 @@ var countBySeverity = (findings) => ({
   important: findings.filter((finding) => finding.severity === "important").length,
   minor: findings.filter((finding) => finding.severity === "minor").length
 });
-var listOrNone = (items) => items.length === 0 ? ["- \u306A\u3057"] : items.map((item) => `- ${item}`);
+var listOrNone = (items) => items.length === 0 ? [t("- \u306A\u3057", "- none")] : items.map((item) => `- ${item}`);
 var reviewerLabel = (id) => REVIEWER_LABELS[id];
 var renderReviewResult = (result) => {
   const counts = countBySeverity(result.findings);
   const multiple = result.reviews.length > 1;
   const lines = [
-    `## \u30EC\u30D3\u30E5\u30FC\u7D50\u679C\uFF08Run ${result.runId} / \u30E9\u30A6\u30F3\u30C9 ${result.round}\uFF09`,
-    `- \u5224\u5B9A: ${result.verdict}\uFF08\u6240\u898B ${result.findings.length} \u4EF6: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor}\uFF09`
+    t(`## \u30EC\u30D3\u30E5\u30FC\u7D50\u679C\uFF08Run ${result.runId} / \u30E9\u30A6\u30F3\u30C9 ${result.round}\uFF09`, `## Review result (Run ${result.runId} / round ${result.round})`),
+    t(`- \u5224\u5B9A: ${result.verdict}\uFF08\u6240\u898B ${result.findings.length} \u4EF6: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor}\uFF09`, `- Verdict: ${result.verdict} (findings ${result.findings.length}: critical ${counts.critical} / important ${counts.important} / minor ${counts.minor})`)
   ];
   for (const review of result.reviews) {
-    lines.push(`- ${reviewerLabel(review.reviewer)}: ${review.verdict}\uFF08\u6240\u898B ${review.findingCount} \u4EF6 / \u30E2\u30C7\u30EB ${review.model ?? "\u65E2\u5B9A"} / effort ${review.effort ?? "\u65E2\u5B9A"}\uFF09`, `  - \u8981\u7D04: ${review.summary}`);
+    lines.push(t(`- ${reviewerLabel(review.reviewer)}: ${review.verdict}\uFF08\u6240\u898B ${review.findingCount} \u4EF6 / \u30E2\u30C7\u30EB ${review.model ?? "\u65E2\u5B9A"} / effort ${review.effort ?? "\u65E2\u5B9A"}\uFF09`, `- ${reviewerLabel(review.reviewer)}: ${review.verdict} (findings ${review.findingCount} / model ${review.model ?? "default"} / effort ${review.effort ?? "default"})`), t(`  - \u8981\u7D04: ${review.summary}`, `  - Summary: ${review.summary}`));
   }
   if (result.findings.length > 0) {
-    lines.push("", "### \u6240\u898B");
+    lines.push("", t("### \u6240\u898B", "### Findings"));
     if (multiple) {
-      lines.push("", "\u8907\u6570\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u6240\u898B\u3092 1 \u3064\u306E\u4E00\u89A7\u306B\u3057\u3066\u3044\u308B\u3002\u300C\u540C\u3058\u7B87\u6240\u300D\u306F\u5225\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u540C\u3058\u30D5\u30A1\u30A4\u30EB\u306E\u307B\u307C\u540C\u3058\u884C\u306B\u51FA\u3057\u305F\u6240\u898B\u3067\u3001\u540C\u3058\u554F\u984C\u304B\u3069\u3046\u304B\u306F\u73FE\u7269\u3067\u5224\u65AD\u3059\u308B\uFF08\u540C\u3058\u554F\u984C\u306A\u3089\u540C\u3058\u5224\u5B9A\u306B\u3057\u3001\u30E1\u30E2\u306B\u76F8\u624B\u306E ID \u3092\u66F8\u304F\uFF09\u3002");
+      lines.push("", t("\u8907\u6570\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u6240\u898B\u3092 1 \u3064\u306E\u4E00\u89A7\u306B\u3057\u3066\u3044\u308B\u3002\u300C\u540C\u3058\u7B87\u6240\u300D\u306F\u5225\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u540C\u3058\u30D5\u30A1\u30A4\u30EB\u306E\u307B\u307C\u540C\u3058\u884C\u306B\u51FA\u3057\u305F\u6240\u898B\u3067\u3001\u540C\u3058\u554F\u984C\u304B\u3069\u3046\u304B\u306F\u73FE\u7269\u3067\u5224\u65AD\u3059\u308B\uFF08\u540C\u3058\u554F\u984C\u306A\u3089\u540C\u3058\u5224\u5B9A\u306B\u3057\u3001\u30E1\u30E2\u306B\u76F8\u624B\u306E ID \u3092\u66F8\u304F\uFF09\u3002", 'Findings from all reviewers are in one list. "Same place" marks a finding that another reviewer reported on nearly the same lines of the same file. Check the actual code to decide whether it is the same problem (if so, give both the same disposition and put the other ID in the note).'));
     }
     for (const finding of result.findings) {
       const overlapping = findOverlappingFindings(finding, result.findings);
-      lines.push("", `#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? `\uFF08${reviewerLabel(finding.reviewer)}\uFF09` : ""}`, `- \u5BFE\u8C61: ${finding.file}:${finding.line_start}-${finding.line_end}\uFF08${SCOPE_LABELS[finding.scope]}\uFF09`, `- \u5185\u5BB9: ${finding.body}`, `- \u63A8\u5968: ${finding.recommendation || "\u306A\u3057"}`, `- \u6839\u62E0\u306E\u51FA\u6240: ${EVIDENCE_LABELS[finding.evidence]}`);
+      lines.push("", t(`#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? `\uFF08${reviewerLabel(finding.reviewer)}\uFF09` : ""}`, `#### ${finding.id} [${finding.severity}] ${finding.title}${multiple ? ` (${reviewerLabel(finding.reviewer)})` : ""}`), t(`- \u5BFE\u8C61: ${finding.file}:${finding.line_start}-${finding.line_end}\uFF08${SCOPE_LABELS[finding.scope]}\uFF09`, `- Location: ${finding.file}:${finding.line_start}-${finding.line_end} (${SCOPE_LABELS[finding.scope]})`), t(`- \u5185\u5BB9: ${finding.body}`, `- Details: ${finding.body}`), t(`- \u63A8\u5968: ${finding.recommendation || "\u306A\u3057"}`, `- Recommendation: ${finding.recommendation || "none"}`), t(`- \u6839\u62E0\u306E\u51FA\u6240: ${EVIDENCE_LABELS[finding.evidence]}`, `- Evidence: ${EVIDENCE_LABELS[finding.evidence]}`));
       if (overlapping.length > 0) {
-        lines.push(`- \u540C\u3058\u7B87\u6240: ${overlapping.map((other) => `${other.id}\uFF08${reviewerLabel(other.reviewer)}\uFF09`).join("\u3001")}`);
+        lines.push(t(`- \u540C\u3058\u7B87\u6240: ${overlapping.map((other) => `${other.id}\uFF08${reviewerLabel(other.reviewer)}\uFF09`).join("\u3001")}`, `- Same place: ${overlapping.map((other) => `${other.id} (${reviewerLabel(other.reviewer)})`).join(", ")}`));
       }
     }
   }
   for (const review of result.reviews) {
     const label = reviewerLabel(review.reviewer);
-    lines.push("", `### ${label} \u304C\u5B9F\u884C\u3057\u305F\u30C6\u30B9\u30C8`, ...listOrNone(review.testsRun), "", `### ${label} \u304C\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u3053\u3068`, ...listOrNone(review.unverified));
+    lines.push("", t(`### ${label} \u304C\u5B9F\u884C\u3057\u305F\u30C6\u30B9\u30C8`, `### Tests run by ${label}`), ...listOrNone(review.testsRun), "", t(`### ${label} \u304C\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u3053\u3068`, `### What ${label} could not verify`), ...listOrNone(review.unverified));
   }
   return lines.join(`
 `);
@@ -1636,28 +1654,28 @@ var hasOutOfScopeRecord = (todoText, runId, findingId) => {
 var validateDispositions = (input) => {
   const problems = [];
   if (input.dispositions.round !== input.round) {
-    problems.push(`round \u304C ${input.round} \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${input.dispositions.round}`);
+    problems.push(t(`round \u304C ${input.round} \u3067\u306F\u3042\u308A\u307E\u305B\u3093: ${input.dispositions.round}`, `round is not ${input.round}: ${input.dispositions.round}`));
   }
   const findingIds = new Set(input.findings.map((finding) => finding.id));
   const seen = new Set;
   for (const item of input.dispositions.items) {
     if (!findingIds.has(item.id)) {
-      problems.push(`\u6240\u898B\u306B\u7121\u3044 ID \u3067\u3059: ${item.id}`);
+      problems.push(t(`\u6240\u898B\u306B\u7121\u3044 ID \u3067\u3059: ${item.id}`, `No finding has this ID: ${item.id}`));
     }
     if (seen.has(item.id)) {
-      problems.push(`ID \u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059: ${item.id}`);
+      problems.push(t(`ID \u304C\u91CD\u8907\u3057\u3066\u3044\u307E\u3059: ${item.id}`, `Duplicate ID: ${item.id}`));
     }
     seen.add(item.id);
     if (item.disposition !== "addressed" && item.note.trim() === "") {
-      problems.push(`${item.id}: ${DISPOSITION_LABELS[item.disposition]} \u306B\u306F note\uFF08\u6839\u62E0\u307E\u305F\u306F\u8A18\u9332\u306E\u8981\u7D04\uFF09\u304C\u5FC5\u8981\u3067\u3059`);
+      problems.push(t(`${item.id}: ${DISPOSITION_LABELS[item.disposition]} \u306B\u306F note\uFF08\u6839\u62E0\u307E\u305F\u306F\u8A18\u9332\u306E\u8981\u7D04\uFF09\u304C\u5FC5\u8981\u3067\u3059`, `${item.id}: ${item.disposition} needs a note (the evidence, or a summary of the record)`));
     }
     if (item.disposition === "out_of_scope" && !hasOutOfScopeRecord(input.outOfScopeTodoText, input.runId, item.id)) {
-      problems.push(`${item.id}: out_of_scope \u306E\u6240\u898B\u306F\u5148\u306B ${input.outOfScopeFile} \u306E\u4E00\u89A7\u3078\u3001\u767A\u898B\u5143\u300C${formatOutOfScopeSource(input.runId, item.id)}\u300D\u306E\u884C\u3068\u3057\u3066\u8FFD\u8A18\u3057\u3066\u304F\u3060\u3055\u3044`);
+      problems.push(t(`${item.id}: out_of_scope \u306E\u6240\u898B\u306F\u5148\u306B ${input.outOfScopeFile} \u306E\u4E00\u89A7\u3078\u3001\u767A\u898B\u5143\u300C${formatOutOfScopeSource(input.runId, item.id)}\u300D\u306E\u884C\u3068\u3057\u3066\u8FFD\u8A18\u3057\u3066\u304F\u3060\u3055\u3044`, `${item.id}: before marking a finding out_of_scope, add a row to the list in ${input.outOfScopeFile} whose source column is "${formatOutOfScopeSource(input.runId, item.id)}"`));
     }
   }
   for (const id of findingIds) {
     if (!seen.has(id)) {
-      problems.push(`\u5BFE\u5FDC\u304C\u66F8\u304B\u308C\u3066\u3044\u306A\u3044\u6240\u898B\u304C\u3042\u308A\u307E\u3059: ${id}`);
+      problems.push(t(`\u5BFE\u5FDC\u304C\u66F8\u304B\u308C\u3066\u3044\u306A\u3044\u6240\u898B\u304C\u3042\u308A\u307E\u3059: ${id}`, `This finding has no disposition: ${id}`));
     }
   }
   return problems;
@@ -1667,14 +1685,14 @@ var countDispositions = (items) => ({
   rejected: items.filter((item) => item.disposition === "rejected").length,
   out_of_scope: items.filter((item) => item.disposition === "out_of_scope").length
 });
-var checkNoneAllowed = (findingCount, dispositionsPath) => findingCount > 0 ? `\u6240\u898B\u304C ${findingCount} \u4EF6\u3042\u308B\u305F\u3081 --none \u306F\u4F7F\u3048\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u8868\u3092 ${dispositionsPath} \u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044` : null;
+var checkNoneAllowed = (findingCount, dispositionsPath) => findingCount > 0 ? t(`\u6240\u898B\u304C ${findingCount} \u4EF6\u3042\u308B\u305F\u3081 --none \u306F\u4F7F\u3048\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u8868\u3092 ${dispositionsPath} \u306B\u66F8\u3044\u3066\u304F\u3060\u3055\u3044`, `--none cannot be used because there are findings (${findingCount}). Write the disposition table to ${dispositionsPath}`) : null;
 var decideNextPhase = (input) => {
   if (countDispositions(input.items).addressed === 0) {
     return "ready_to_finish";
   }
   return input.round >= input.maxRounds ? "max_rounds" : "fixing";
 };
-var OUT_OF_SCOPE_TEMPLATE = `# \u7BC4\u56F2\u5916\u306E\u554F\u984C\u306E\u8A18\u9332
+var outOfScopeTemplate = () => t(`# \u7BC4\u56F2\u5916\u306E\u554F\u984C\u306E\u8A18\u9332
 
 \u4F5C\u696D\u306E\u9014\u4E2D\u3067\u898B\u3064\u3051\u305F\u3001\u4F9D\u983C\u306E\u5B8C\u4E86\u306B\u5FC5\u9808\u3067\u306A\u3044\u4E0D\u5177\u5408\u30FB\u6539\u5584\u6848\u306E\u8A18\u9332\u3002\u76F4\u3055\u305A\u306B\u3053\u3053\u3078\u66F8\u304D\u3001\u63A1\u5426\u306F\u5F8C\u3067\u6C7A\u3081\u308B\u3002
 
@@ -1689,7 +1707,22 @@ var OUT_OF_SCOPE_TEMPLATE = `# \u7BC4\u56F2\u5916\u306E\u554F\u984C\u306E\u8A18\
 
 | ID | \u65E5\u4ED8 | \u767A\u898B\u5143 | \u5BFE\u8C61 | \u5185\u5BB9 | \u7BC4\u56F2\u5916\u3068\u3057\u305F\u7406\u7531 | \u72B6\u614B |
 | --- | --- | --- | --- | --- | --- | --- |
-`;
+`, `# Out-of-scope problems
+
+A record of bugs and improvement ideas found along the way that are not required to complete the request. Write them here without fixing them, and decide later whether to act on them.
+
+## How to fill this in
+
+- One item per row, appended to the end of the list. Do not rewrite existing rows (update statuses in a separate commit).
+- ID is \`OOS-<number>\`. Date is the day it was recorded (YYYY-MM-DD).
+- Source: \`review-loop <Run ID> <finding ID>\` for a finding from a reviewer (Codex, agy), or \`review-loop <Run ID> self\` for something you found yourself during the loop.
+- Location is the file and line (\`path:line\`). Status is one of "open", "done" or "declined".
+
+## List
+
+| ID | Date | Source | Location | Description | Why it is out of scope | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+`);
 
 // src/lib/reviewers/agy.ts
 import { constants } from "fs";
@@ -1826,51 +1859,51 @@ var HINT_SAFE_MCP_RULE = /^mcp\([A-Za-z0-9_.-]+\/[A-Za-z0-9_.\/-]+\)$/;
 var describeMcpDenial = (targets, allowRules) => {
   const missing = targets.filter((target) => !allowRules.some((rule) => mcpRulesOverlap(rule, target)));
   if (targets.length > 0 && missing.length === 0) {
-    return `agy \u304C MCP \u306E\u30C4\u30FC\u30EB\uFF08${targets.join("\u3001")}\uFF09\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u62D2\u5426\u3055\u308C\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08${allowRules.join(", ")}\uFF09\u306F\u6E21\u3057\u3066\u3044\u307E\u3059\u3002\u5229\u7528\u8005\u306E agy \u306E\u8A2D\u5B9A\uFF08~/.gemini/antigravity-cli/settings.json \u306E permissions \u306E ask \u3084\u3001toolPermission \u306E strict\uFF09\u304C\u8A31\u53EF\u3088\u308A\u512A\u5148\u3055\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`;
+    return t(`agy \u304C MCP \u306E\u30C4\u30FC\u30EB\uFF08${targets.join("\u3001")}\uFF09\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u62D2\u5426\u3055\u308C\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08${allowRules.join(", ")}\uFF09\u306F\u6E21\u3057\u3066\u3044\u307E\u3059\u3002\u5229\u7528\u8005\u306E agy \u306E\u8A2D\u5B9A\uFF08~/.gemini/antigravity-cli/settings.json \u306E permissions \u306E ask \u3084\u3001toolPermission \u306E strict\uFF09\u304C\u8A31\u53EF\u3088\u308A\u512A\u5148\u3055\u308C\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`, `agy was denied when it tried to call MCP tools (${targets.join(", ")}), and the review was cut off. The permission rules (${allowRules.join(", ")}) were passed. Check whether the user's own agy settings (permissions.ask or a strict toolPermission in ~/.gemini/antigravity-cli/settings.json) take precedence over them, and report to the user`);
   }
   const [what, rule] = missing.length === 0 ? [
-    "MCP \u306E\u30C4\u30FC\u30EB",
-    "'mcp(<\u30B5\u30FC\u30D0\u30FC>/<\u30C4\u30FC\u30EB>)'\uFF08\u5BFE\u8C61\u306F\u30ED\u30B0\u306E\u300Cpermission check failed for mcp\u300D\u306E\u884C\u3067\u78BA\u304B\u3081\u308B\uFF09"
-  ] : [`MCP \u306E\u30C4\u30FC\u30EB\uFF08${missing.join("\u3001")}\uFF09`, `'${missing.join(",")}'`];
-  return `agy \u304C\u3001\u8A31\u53EF\u3057\u3066\u3044\u306A\u3044 ${what}\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u3057\u306A\u3044\u9650\u308A\u3001\u518D\u5B9F\u884C\u3057\u3066\u3082\u540C\u3058\u6240\u3067\u6B62\u307E\u308A\u307E\u3059\u3002\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3001\u8A31\u53EF\u3059\u308B\u304B\u3092\u6C7A\u3081\u3066\u3082\u3089\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u8A31\u53EF\u3059\u308B\u3068\u304D\u306F\u3001request-review \u306B --agy-allow-rule ${rule} \u3092\u4ED8\u3051\u3066\u518D\u5B9F\u884C\u3057\u307E\u3059\uFF08\u3053\u306E Run \u306E\u6B8B\u308A\u306E\u30E9\u30A6\u30F3\u30C9\u306B\u3082\u52B9\u304F\u3002\u6B21\u306E Run \u304B\u3089\u3082\u4F7F\u3046\u306A\u3089 ${PROJECT_CONFIG_PATH} \u306E agy.allowRules \u306B\u8DB3\u3059\uFF09\u3002\u8A31\u53EF\u305B\u305A\u306B\u3001\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u6B8B\u308A\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u3060\u3051\u3067\u9032\u3081\u308B\u306A\u3089 --skip-reviewer agy \u3092\u4F7F\u3044\u307E\u3059`;
+    t("MCP \u306E\u30C4\u30FC\u30EB", "MCP tool"),
+    t("'mcp(<\u30B5\u30FC\u30D0\u30FC>/<\u30C4\u30FC\u30EB>)'\uFF08\u5BFE\u8C61\u306F\u30ED\u30B0\u306E\u300Cpermission check failed for mcp\u300D\u306E\u884C\u3067\u78BA\u304B\u3081\u308B\uFF09", `'mcp(<server>/<tool>)' (find the target in the "permission check failed for mcp" line of the log)`)
+  ] : [t(`MCP \u306E\u30C4\u30FC\u30EB\uFF08${missing.join("\u3001")}\uFF09`, `MCP tool (${missing.join(", ")})`), `'${missing.join(",")}'`];
+  return t(`agy \u304C\u3001\u8A31\u53EF\u3057\u3066\u3044\u306A\u3044 ${what}\u3092\u547C\u307C\u3046\u3068\u3057\u3066\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u6253\u3061\u5207\u3089\u308C\u307E\u3057\u305F\u3002\u8A31\u53EF\u3057\u306A\u3044\u9650\u308A\u3001\u518D\u5B9F\u884C\u3057\u3066\u3082\u540C\u3058\u6240\u3067\u6B62\u307E\u308A\u307E\u3059\u3002\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3001\u8A31\u53EF\u3059\u308B\u304B\u3092\u6C7A\u3081\u3066\u3082\u3089\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u8A31\u53EF\u3059\u308B\u3068\u304D\u306F\u3001request-review \u306B --agy-allow-rule ${rule} \u3092\u4ED8\u3051\u3066\u518D\u5B9F\u884C\u3057\u307E\u3059\uFF08\u3053\u306E Run \u306E\u6B8B\u308A\u306E\u30E9\u30A6\u30F3\u30C9\u306B\u3082\u52B9\u304F\u3002\u6B21\u306E Run \u304B\u3089\u3082\u4F7F\u3046\u306A\u3089 ${PROJECT_CONFIG_PATH} \u306E agy.allowRules \u306B\u8DB3\u3059\uFF09\u3002\u8A31\u53EF\u305B\u305A\u306B\u3001\u3053\u306E\u30E9\u30A6\u30F3\u30C9\u3092\u6B8B\u308A\u306E\u30EC\u30D3\u30E5\u30A2\u30FC\u3060\u3051\u3067\u9032\u3081\u308B\u306A\u3089 --skip-reviewer agy \u3092\u4F7F\u3044\u307E\u3059`, `agy tried to call an ${what} that is not permitted, and the review was cut off. Unless it is permitted, a rerun will stop at the same place. Report this to the user and let them decide whether to permit it. To permit it, rerun request-review with --agy-allow-rule ${rule} (this also applies to the remaining rounds of this Run; to use it in future Runs, add it to agy.allowRules in ${PROJECT_CONFIG_PATH}). To continue this round with only the other reviewers instead, use --skip-reviewer agy`);
 };
 var judgeAgyRun = (run, timeoutMinutes, allowRules = []) => {
   const { result, commands, deniedRules } = parseAgyStream(run.stdout);
   const deniedActions = result?.denied_actions ?? [];
-  const denied = deniedActions.map((item) => item.display_name ?? item.action ?? "\u4E0D\u660E");
+  const denied = deniedActions.map((item) => item.display_name ?? item.action ?? t("\u4E0D\u660E", "unknown"));
   const notes = [
-    `\u5B9F\u884C\u3057\u305F\u30B3\u30DE\u30F3\u30C9: ${commands.length === 0 ? "\u306A\u3057" : commands.join(" / ")}`,
-    ...denied.length === 0 ? [] : [`\u62D2\u5426\u3055\u308C\u305F\u64CD\u4F5C: ${denied.join("\u3001")}`],
-    ...deniedRules.length === 0 ? [] : [`\u62D2\u5426\u3055\u308C\u305F\u5BFE\u8C61: ${deniedRules.join("\u3001")}`]
+    t(`\u5B9F\u884C\u3057\u305F\u30B3\u30DE\u30F3\u30C9: ${commands.length === 0 ? "\u306A\u3057" : commands.join(" / ")}`, `Commands run: ${commands.length === 0 ? "none" : commands.join(" / ")}`),
+    ...denied.length === 0 ? [] : [t(`\u62D2\u5426\u3055\u308C\u305F\u64CD\u4F5C: ${denied.join("\u3001")}`, `Denied actions: ${denied.join(", ")}`)],
+    ...deniedRules.length === 0 ? [] : [t(`\u62D2\u5426\u3055\u308C\u305F\u5BFE\u8C61: ${deniedRules.join("\u3001")}`, `Denied targets: ${deniedRules.join(", ")}`)]
   ];
   const failed = (message) => ({
     notes,
     outcome: { ok: false, message }
   });
   if (run.timedOut || run.exitCode === PRINT_TIMEOUT_EXIT_CODE) {
-    return failed(`agy \u306E\u30EC\u30D3\u30E5\u30FC\u3092 ${timeoutMinutes} \u5206\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F`);
+    return failed(t(`agy \u306E\u30EC\u30D3\u30E5\u30FC\u3092 ${timeoutMinutes} \u5206\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F`, `The agy review timed out after ${timeoutMinutes} min`));
   }
   if (run.exitCode !== 0) {
-    return failed(`agy \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${run.exitCode}\uFF09`);
+    return failed(t(`agy \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${run.exitCode}\uFF09`, `agy failed (exit ${run.exitCode})`));
   }
   if (result === null) {
-    return failed("agy \u306E\u51FA\u529B\u306B\u7D50\u679C\uFF08result \u30A4\u30D9\u30F3\u30C8\uFF09\u304C\u3042\u308A\u307E\u305B\u3093");
+    return failed(t("agy \u306E\u51FA\u529B\u306B\u7D50\u679C\uFF08result \u30A4\u30D9\u30F3\u30C8\uFF09\u304C\u3042\u308A\u307E\u305B\u3093", "agy's output has no result (result event)"));
   }
   if (result.status !== "SUCCESS" || result.finished_reason !== undefined) {
-    return failed(`agy \u304C\u6700\u5F8C\u307E\u3067\u7D42\u308F\u308A\u307E\u305B\u3093\u3067\u3057\u305F\uFF08status ${result.status}${result.finished_reason === undefined ? "" : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ""}\uFF09`);
+    return failed(t(`agy \u304C\u6700\u5F8C\u307E\u3067\u7D42\u308F\u308A\u307E\u305B\u3093\u3067\u3057\u305F\uFF08status ${result.status}${result.finished_reason === undefined ? "" : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ""}\uFF09`, `agy did not finish (status ${result.status}${result.finished_reason === undefined ? "" : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ""})`));
   }
   if (deniedActions.some((item) => item.action === "mcp")) {
     return failed(describeMcpDenial(deniedRules.filter((rule) => HINT_SAFE_MCP_RULE.test(rule)), allowRules));
   }
   if (denied.length > 0) {
-    return failed(`agy \u304C\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u64CD\u4F5C\uFF08${denied.join("\u3001")}\uFF09\u3092\u8A66\u307F\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u7D42\u308F\u3063\u305F\u304A\u305D\u308C\u304C\u3042\u308A\u307E\u3059\u3002\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3059\u308B\u304B\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`);
+    return failed(t(`agy \u304C\u8A31\u53EF\u3055\u308C\u3066\u3044\u306A\u3044\u64CD\u4F5C\uFF08${denied.join("\u3001")}\uFF09\u3092\u8A66\u307F\u3001\u30EC\u30D3\u30E5\u30FC\u304C\u9014\u4E2D\u3067\u7D42\u308F\u3063\u305F\u304A\u305D\u308C\u304C\u3042\u308A\u307E\u3059\u3002\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3059\u308B\u304B\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`, `agy attempted actions that are not permitted (${denied.join(", ")}), so the review may have ended early. Rerun the same command, or report to the user`));
   }
   if (result.structured_output === undefined) {
-    return failed("agy \u306E\u5FDC\u7B54\u306B\u69CB\u9020\u5316\u3055\u308C\u305F\u6700\u7D42\u5FDC\u7B54\uFF08structured_output\uFF09\u304C\u3042\u308A\u307E\u305B\u3093");
+    return failed(t("agy \u306E\u5FDC\u7B54\u306B\u69CB\u9020\u5316\u3055\u308C\u305F\u6700\u7D42\u5FDC\u7B54\uFF08structured_output\uFF09\u304C\u3042\u308A\u307E\u305B\u3093", "agy's response has no structured final response (structured_output)"));
   }
   const parsed = safeParse(ReviewerOutputSchema, result.structured_output);
   if (!parsed.success) {
-    return failed(`agy \u306E\u6700\u7D42\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`);
+    return failed(t(`agy \u306E\u6700\u7D42\u5FDC\u7B54\u306E\u5F62\u5F0F\u304C\u4E0D\u6B63\u3067\u3059: ${formatIssues(parsed.issues)}`, `agy's final response is invalid: ${formatIssues(parsed.issues)}`));
   }
   return { notes, outcome: { ok: true, output: parsed.output } };
 };
@@ -1891,7 +1924,7 @@ var copyInto = async (source, target, platform = process.platform) => {
     const result = await runProcess(command, args, { cwd: dirname2(target) }).catch((error) => ({ exitCode: null, stderr: errorMessage(error) }));
     if (result.exitCode === 0)
       return [];
-    failures.push(`${command} ${args.slice(0, -2).join(" ")}: ${result.stderr.trim() || `\u7D42\u4E86\u30B3\u30FC\u30C9 ${result.exitCode}`}`);
+    failures.push(`${command} ${args.slice(0, -2).join(" ")}: ${result.stderr.trim() || t(`\u7D42\u4E86\u30B3\u30FC\u30C9 ${result.exitCode}`, `exit code ${result.exitCode}`)}`);
     await rm3(target, { recursive: true, force: true });
   }
   await cp(source, target, {
@@ -1901,7 +1934,7 @@ var copyInto = async (source, target, platform = process.platform) => {
     force: false,
     mode: constants.COPYFILE_FICLONE
   });
-  return failures.map((failure) => `\u8907\u88FD\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u4F7F\u3048\u305A\u3001fs.cp \u3067\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\uFF08${failure}\uFF09`);
+  return failures.map((failure) => t(`\u8907\u88FD\u306E\u30B3\u30DE\u30F3\u30C9\u304C\u4F7F\u3048\u305A\u3001fs.cp \u3067\u30B3\u30D4\u30FC\u3057\u307E\u3057\u305F\uFF08${failure}\uFF09`, `The clone command did not work, so the files were copied with fs.cp (${failure})`));
 };
 var findAlternateObjectDirs = async (objectsDir, seen = new Set) => {
   const text = await readTextIfExists(join5(objectsDir, "info", "alternates")).catch(() => null);
@@ -1932,7 +1965,7 @@ var prepareSandboxAccess = async (input) => {
     const path = expandHome(raw, input.home);
     const real = await realpathOrNull(path);
     if (real === null) {
-      notes.push(`agy.readPaths \u306E ${raw} \u304C\u7121\u3044\u306E\u3067\u3001\u8A31\u53EF\u3057\u3066\u3044\u307E\u305B\u3093`);
+      notes.push(t(`agy.readPaths \u306E ${raw} \u304C\u7121\u3044\u306E\u3067\u3001\u8A31\u53EF\u3057\u3066\u3044\u307E\u305B\u3093`, `${raw} in agy.readPaths does not exist, so it was not permitted`));
       continue;
     }
     allow(path, real);
@@ -1941,16 +1974,16 @@ var prepareSandboxAccess = async (input) => {
     const source = join5(input.repoRoot, path);
     const real = await realpathOrNull(source);
     if (real === null) {
-      notes.push(`agy.linkPaths \u306E ${path} \u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306B\u7121\u3044\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`);
+      notes.push(t(`agy.linkPaths \u306E ${path} \u304C\u30EA\u30DD\u30B8\u30C8\u30EA\u306B\u7121\u3044\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`, `${path} in agy.linkPaths is not in the repository, so it was not duplicated`));
       continue;
     }
     const target = join5(input.copyDir, path);
     if (await exists(target)) {
-      notes.push(`agy.linkPaths \u306E ${path} \u306F\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u306B\u3042\u308B\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`);
+      notes.push(t(`agy.linkPaths \u306E ${path} \u306F\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u306B\u3042\u308B\u306E\u3067\u3001\u8907\u88FD\u3057\u3066\u3044\u307E\u305B\u3093`, `${path} in agy.linkPaths is in the snapshot under review, so it was not duplicated`));
       continue;
     }
     for (const failure of await copyInto(real, target))
-      notes.push(`agy.linkPaths \u306E ${path}: ${failure}`);
+      notes.push(t(`agy.linkPaths \u306E ${path}: ${failure}`, `${path} in agy.linkPaths: ${failure}`));
     allow(real);
   }
   for (const dir of await findAlternateObjectDirs(join5(input.copyDir, ".git", "objects"))) {
@@ -2003,7 +2036,7 @@ var agyReviewer = {
     try {
       copy = await createReviewCopy(invocation.git, invocation.repoRoot, invocation.tree);
     } catch (error) {
-      return notStarted(`\u30EC\u30D3\u30E5\u30FC\u7528\u306E\u30B3\u30D4\u30FC\u3092\u4F5C\u308C\u307E\u305B\u3093: ${errorMessage(error)}`);
+      return notStarted(t(`\u30EC\u30D3\u30E5\u30FC\u7528\u306E\u30B3\u30D4\u30FC\u3092\u4F5C\u308C\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot create the review copy: ${errorMessage(error)}`));
     }
     try {
       const home = homedir();
@@ -2025,12 +2058,12 @@ var agyReviewer = {
         if (settings !== null)
           await writeJson(settingsPath, settings);
       } catch (error) {
-        return notStarted(`agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240\u3092\u7528\u610F\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`);
+        return notStarted(t(`agy \u306E\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u898B\u305B\u308B\u5834\u6240\u3092\u7528\u610F\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot prepare the locations exposed to agy's sandbox: ${errorMessage(error)}`));
       }
       const args = argsFor(settings !== null);
       const accessNotes = [
-        ...access.rules.length === 0 ? [] : [`\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u898B\u305B\u308B\u5834\u6240: ${access.rules.join(" ")}`],
-        ...allowRules.length === 0 ? [] : [`MCP \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08agy.allowRules\uFF09: ${allowRules.join(" ")}`],
+        ...access.rules.length === 0 ? [] : [t(`\u30B5\u30F3\u30C9\u30DC\u30C3\u30AF\u30B9\u306B\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u898B\u305B\u308B\u5834\u6240: ${access.rules.join(" ")}`, `Locations exposed read-only to the sandbox: ${access.rules.join(" ")}`)],
+        ...allowRules.length === 0 ? [] : [t(`MCP \u306E\u8A31\u53EF\u30EB\u30FC\u30EB\uFF08agy.allowRules\uFF09: ${allowRules.join(" ")}`, `MCP permission rules (agy.allowRules): ${allowRules.join(" ")}`)],
         ...access.notes
       ];
       let run;
@@ -2042,7 +2075,7 @@ var agyReviewer = {
           onSpawn: invocation.onSpawn
         });
       } catch (error) {
-        return notStarted(`agy \u3092\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`, accessNotes);
+        return notStarted(t(`agy \u3092\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot start agy: ${errorMessage(error)}`), accessNotes);
       }
       const judged = judgeAgyRun(run, invocation.timeoutMinutes, allowRules);
       return {
@@ -2105,7 +2138,7 @@ var codexReviewer = {
         notes: [],
         outcome: {
           ok: false,
-          message: `codex \u3092\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`
+          message: t(`codex \u3092\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093: ${errorMessage(error)}`, `Cannot start codex: ${errorMessage(error)}`)
         }
       };
     }
@@ -2116,14 +2149,14 @@ var codexReviewer = {
       outcome: { ok: false, message }
     });
     if (run.timedOut) {
-      return failed(`Codex \u306E\u30EC\u30D3\u30E5\u30FC\u3092 ${invocation.timeoutMinutes} \u5206\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F`);
+      return failed(t(`Codex \u306E\u30EC\u30D3\u30E5\u30FC\u3092 ${invocation.timeoutMinutes} \u5206\u3067\u6253\u3061\u5207\u308A\u307E\u3057\u305F`, `The Codex review timed out after ${invocation.timeoutMinutes} min`));
     }
     if (run.exitCode !== 0) {
-      return failed(`codex exec \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${run.exitCode}\uFF09`);
+      return failed(t(`codex exec \u304C\u5931\u6557\u3057\u307E\u3057\u305F\uFF08exit ${run.exitCode}\uFF09`, `codex exec failed (exit ${run.exitCode})`));
     }
     const text = await readTextIfExists(outputPath);
     if (text === null) {
-      return failed("Codex \u306E\u6700\u7D42\u5FDC\u7B54\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093");
+      return failed(t("Codex \u306E\u6700\u7D42\u5FDC\u7B54\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093", "Codex's final response file is missing"));
     }
     try {
       return {
@@ -2132,7 +2165,7 @@ var codexReviewer = {
         notes: [],
         outcome: {
           ok: true,
-          output: parseJsonWith(ReviewerOutputSchema, text, "Codex \u306E\u6700\u7D42\u5FDC\u7B54")
+          output: parseJsonWith(ReviewerOutputSchema, text, t("Codex \u306E\u6700\u7D42\u5FDC\u7B54", "Codex's final response"))
         }
       };
     } catch (error) {
@@ -2208,7 +2241,7 @@ var buildReviewerPrompt = (template, input) => interpolateTemplate(template, {
 });
 
 // src/commands/request-review.ts
-var usage = () => `Usage: ${scriptCommand("request-review")} [--run <run-id>] [--request <\u4F9D\u983C\u66F8\u306E\u30D1\u30B9>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--agy-allow-rule <mcp(\u30B5\u30FC\u30D0\u30FC/\u30C4\u30FC\u30EB)>[,...]] [--skip-reviewer <${REVIEWER_IDS.join("|")}>[,...]] [--timeout-minutes <n>] [--max-rounds <n>]`;
+var usage = () => `Usage: ${scriptCommand("request-review")} [--run <run-id>] [--request <${t("\u4F9D\u983C\u66F8\u306E\u30D1\u30B9", "path to the review request")}>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--agy-allow-rule <mcp(${t("\u30B5\u30FC\u30D0\u30FC/\u30C4\u30FC\u30EB", "server/tool")})>[,...]] [--skip-reviewer <${REVIEWER_IDS.join("|")}>[,...]] [--timeout-minutes <n>] [--max-rounds <n>]`;
 var REVIEWABLE_PHASES = new Set([
   "implementing",
   "fixing",
@@ -2234,7 +2267,7 @@ var checkReviewRequest = (input) => {
     if (extendedMaxRounds <= state.round)
       return {
         ok: false,
-        message: `--max-rounds \u306F\u73FE\u5728\u306E\u30E9\u30A6\u30F3\u30C9 ${state.round} \u3088\u308A\u5927\u304D\u3044\u5024\u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${extendedMaxRounds}`
+        message: t(`--max-rounds \u306F\u73FE\u5728\u306E\u30E9\u30A6\u30F3\u30C9 ${state.round} \u3088\u308A\u5927\u304D\u3044\u5024\u306B\u3057\u3066\u304F\u3060\u3055\u3044: ${extendedMaxRounds}`, `--max-rounds must be greater than the current round ${state.round}: ${extendedMaxRounds}`)
       };
     state = {
       ...state,
@@ -2246,29 +2279,29 @@ var checkReviewRequest = (input) => {
   if (!REVIEWABLE_PHASES.has(state.phase) && !resumable && !staleReviewing) {
     if (state.phase === "reviewing") {
       const alive = alivePids(state.reviewPids, processAlive);
-      const pidNote = alive.length > 0 ? `${alive.map(([id, pid]) => `${id} \u306E pid ${pid}`).join("\u3001")} \u304C\u52D5\u3044\u3066\u3044\u307E\u3059\u3002` : "";
+      const pidNote = alive.length > 0 ? t(`${alive.map(([id, pid]) => `${id} \u306E pid ${pid}`).join("\u3001")} \u304C\u52D5\u3044\u3066\u3044\u307E\u3059\u3002`, `Still running: ${alive.map(([id, pid]) => `${id} (pid ${pid})`).join(", ")}. `) : "";
       return {
         ok: false,
-        message: `Run ${state.runId} \u306F\u30EC\u30D3\u30E5\u30FC\u3092\u5B9F\u884C\u4E2D\u3067\u3059\uFF08\u958B\u59CB ${minutesSince(state.updatedAt, now)} \u5206\u524D\uFF09\u3002${pidNote}\u5B8C\u4E86\u3092\u5F85\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u6253\u3061\u5207\u308A\u6642\u9593 ${state.config.timeoutMinutes} \u5206\u3092\u904E\u304E\u3001\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u3059\u3079\u3066\u7D42\u308F\u3063\u3066\u3044\u308C\u3070\u3001\u4E2D\u65AD\u3068\u307F\u306A\u3057\u3066\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3067\u304D\u307E\u3059`
+        message: t(`Run ${state.runId} \u306F\u30EC\u30D3\u30E5\u30FC\u3092\u5B9F\u884C\u4E2D\u3067\u3059\uFF08\u958B\u59CB ${minutesSince(state.updatedAt, now)} \u5206\u524D\uFF09\u3002${pidNote}\u5B8C\u4E86\u3092\u5F85\u3063\u3066\u304F\u3060\u3055\u3044\u3002\u6253\u3061\u5207\u308A\u6642\u9593 ${state.config.timeoutMinutes} \u5206\u3092\u904E\u304E\u3001\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u3059\u3079\u3066\u7D42\u308F\u3063\u3066\u3044\u308C\u3070\u3001\u4E2D\u65AD\u3068\u307F\u306A\u3057\u3066\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3067\u304D\u307E\u3059`, `A review is running for Run ${state.runId} (started ${minutesSince(state.updatedAt, now)} min ago). ${pidNote}Wait for it to finish. Once the ${state.config.timeoutMinutes} min timeout has passed and every reviewer has exited, it is treated as interrupted and you can rerun the same command`)
       };
     }
     return {
       ok: false,
-      message: `Run ${state.runId} \u306F\u300C${PHASE_LABELS[state.phase]}\u300D\uFF08${state.phase}\uFF09\u306E\u305F\u3081\u3001\u30EC\u30D3\u30E5\u30FC\u3092\u4F9D\u983C\u3067\u304D\u307E\u305B\u3093\u3002\u30E9\u30A6\u30F3\u30C9\u4E0A\u9650\u306B\u9054\u3057\u305F Run \u306F\u3001\u4F9D\u983C\u8005\u304C\u7D9A\u884C\u3092\u9078\u3093\u3060\u3068\u304D\u3060\u3051 --max-rounds <n> \u3067\u4E0A\u9650\u3092\u5897\u3084\u3057\u3066\u518D\u958B\u3067\u304D\u307E\u3059`
+      message: t(`Run ${state.runId} \u306F\u300C${PHASE_LABELS[state.phase]}\u300D\uFF08${state.phase}\uFF09\u306E\u305F\u3081\u3001\u30EC\u30D3\u30E5\u30FC\u3092\u4F9D\u983C\u3067\u304D\u307E\u305B\u3093\u3002\u30E9\u30A6\u30F3\u30C9\u4E0A\u9650\u306B\u9054\u3057\u305F Run \u306F\u3001\u4F9D\u983C\u8005\u304C\u7D9A\u884C\u3092\u9078\u3093\u3060\u3068\u304D\u3060\u3051 --max-rounds <n> \u3067\u4E0A\u9650\u3092\u5897\u3084\u3057\u3066\u518D\u958B\u3067\u304D\u307E\u3059`, `A review cannot be requested for Run ${state.runId}: ${PHASE_LABELS[state.phase]} (${state.phase}). A Run that reached the round limit can be resumed by raising the limit with --max-rounds <n>, only when the user chose to continue`)
     };
   }
   const round = state.round + 1;
   if (round > state.config.maxRounds)
     return {
       ok: false,
-      message: `\u6700\u5927\u30E9\u30A6\u30F3\u30C9\u6570 ${state.config.maxRounds} \u306B\u9054\u3057\u3066\u3044\u307E\u3059\u3002\u6B8B\u3063\u305F\u6240\u898B\u3068\u5BFE\u5FDC\u3092\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`
+      message: t(`\u6700\u5927\u30E9\u30A6\u30F3\u30C9\u6570 ${state.config.maxRounds} \u306B\u9054\u3057\u3066\u3044\u307E\u3059\u3002\u6B8B\u3063\u305F\u6240\u898B\u3068\u5BFE\u5FDC\u3092\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u3066\u304F\u3060\u3055\u3044`, `The maximum of ${state.config.maxRounds} rounds has been reached. Report the remaining findings and their dispositions to the user`)
     };
   return { ok: true, state, round, staleReviewing };
 };
 var readRunText = async (workDir, runId, fileName) => {
   const text = await readTextIfExists(runFilePath(workDir, runId, fileName));
   if (text === null) {
-    throw new Error(`\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093: ${runFileDisplayPath(runId, fileName)}`);
+    throw new Error(t(`\u30D5\u30A1\u30A4\u30EB\u304C\u3042\u308A\u307E\u305B\u3093: ${runFileDisplayPath(runId, fileName)}`, `File not found: ${runFileDisplayPath(runId, fileName)}`));
   }
   return text;
 };
@@ -2281,16 +2314,16 @@ var loadPreviousRound = async (workDir, runId, round) => {
   return result.findings.map((finding) => {
     const item = byId.get(finding.id);
     if (!item) {
-      throw new Error(`${runFileDisplayPath(runId, dispositionsName)} \u306B ${finding.id} \u306E\u5BFE\u5FDC\u304C\u3042\u308A\u307E\u305B\u3093`);
+      throw new Error(t(`${runFileDisplayPath(runId, dispositionsName)} \u306B ${finding.id} \u306E\u5BFE\u5FDC\u304C\u3042\u308A\u307E\u305B\u3093`, `${runFileDisplayPath(runId, dispositionsName)} has no disposition for ${finding.id}`));
     }
     return { finding, disposition: item.disposition, note: item.note };
   });
 };
 var renderNextStep = (state, round) => [
-  "### \u6B21\u306E\u5DE5\u7A0B",
-  "1. \u5404\u6240\u898B\u3092\u73FE\u7269\uFF08\u30B3\u30FC\u30C9\u30FBgit diff\u30FB\u30C6\u30B9\u30C8\u306E\u5B9F\u884C\uFF09\u3067\u691C\u8A3C\u3057\u3001addressed / rejected / out_of_scope \u306B\u5206\u3051\u308B\uFF08\u6240\u898B\u306E\u4E3B\u5F35\u3092\u305D\u306E\u307E\u307E\u4FE1\u3058\u305A\u3001\u5374\u4E0B\u3082\u63A8\u6E2C\u3067\u3057\u306A\u3044\uFF09",
-  `2. out_of_scope \u306B\u3059\u308B\u6240\u898B\u306F\u3001\u5148\u306B ${state.config.outOfScopeFile} \u306E\u4E00\u89A7\u3078\u3001\u767A\u898B\u5143\u300Creview-loop ${state.runId} <\u6240\u898B ID>\u300D\u306E\u884C\u3092\u8FFD\u8A18\u3059\u308B\uFF08\u30D5\u30A1\u30A4\u30EB\u304C\u7121\u3051\u308C\u3070 record-dispositions \u304C\u96DB\u5F62\u3092\u4F5C\u308B\uFF09`,
-  `3. \u5BFE\u5FDC\u8868\u3092 ${runFileDisplayPath(state.runId, roundFileName(round, "dispositions.json"))} \u306B\u66F8\u304D\u3001${scriptCommand("record-dispositions")} --run ${state.runId} \u3092\u5B9F\u884C\u3059\u308B\uFF08\u6240\u898B 0 \u4EF6\u306A\u3089 --none\uFF09\u3002note \u306F${LANGUAGE_LABELS[state.config.language]}\u3067\u66F8\u304F`
+  t("### \u6B21\u306E\u5DE5\u7A0B", "### Next step"),
+  t("1. \u5404\u6240\u898B\u3092\u73FE\u7269\uFF08\u30B3\u30FC\u30C9\u30FBgit diff\u30FB\u30C6\u30B9\u30C8\u306E\u5B9F\u884C\uFF09\u3067\u691C\u8A3C\u3057\u3001addressed / rejected / out_of_scope \u306B\u5206\u3051\u308B\uFF08\u6240\u898B\u306E\u4E3B\u5F35\u3092\u305D\u306E\u307E\u307E\u4FE1\u3058\u305A\u3001\u5374\u4E0B\u3082\u63A8\u6E2C\u3067\u3057\u306A\u3044\uFF09", "1. Check each finding against the actual code, git diff and test runs, and classify it as addressed / rejected / out_of_scope (do not take its claims at face value, and do not reject on a guess)"),
+  t(`2. out_of_scope \u306B\u3059\u308B\u6240\u898B\u306F\u3001\u5148\u306B ${state.config.outOfScopeFile} \u306E\u4E00\u89A7\u3078\u3001\u767A\u898B\u5143\u300Creview-loop ${state.runId} <\u6240\u898B ID>\u300D\u306E\u884C\u3092\u8FFD\u8A18\u3059\u308B\uFF08\u30D5\u30A1\u30A4\u30EB\u304C\u7121\u3051\u308C\u3070 record-dispositions \u304C\u96DB\u5F62\u3092\u4F5C\u308B\uFF09`, `2. For a finding you mark out_of_scope, first add a row to the list in ${state.config.outOfScopeFile} whose source column is "review-loop ${state.runId} <finding ID>" (if the file does not exist, record-dispositions creates it from a template)`),
+  t(`3. \u5BFE\u5FDC\u8868\u3092 ${runFileDisplayPath(state.runId, roundFileName(round, "dispositions.json"))} \u306B\u66F8\u304D\u3001${scriptCommand("record-dispositions")} --run ${state.runId} \u3092\u5B9F\u884C\u3059\u308B\uFF08\u6240\u898B 0 \u4EF6\u306A\u3089 --none\uFF09\u3002note \u306F${LANGUAGE_LABELS[state.config.language]}\u3067\u66F8\u304F`, `3. Write the disposition table to ${runFileDisplayPath(state.runId, roundFileName(round, "dispositions.json"))} and run ${scriptCommand("record-dispositions")} --run ${state.runId} (with --none if there are no findings). Write the notes in ${LANGUAGE_LABELS[state.config.language]}`)
 ].join(`
 `);
 var fileExists = async (path) => {
@@ -2304,11 +2337,11 @@ var fileExists = async (path) => {
 var resolveRoundReviewers = (configured, skipped) => {
   const unknown = skipped.filter((id) => !configured.includes(id));
   if (unknown.length > 0) {
-    throw new Error(`--skip-reviewer \u306B\u3001\u3053\u306E Run \u306E\u30EC\u30D3\u30E5\u30A2\u30FC\uFF08${configured.join(", ")}\uFF09\u3067\u306A\u3044\u3082\u306E\u304C\u3042\u308A\u307E\u3059: ${unknown.join(", ")}`);
+    throw new Error(t(`--skip-reviewer \u306B\u3001\u3053\u306E Run \u306E\u30EC\u30D3\u30E5\u30A2\u30FC\uFF08${configured.join(", ")}\uFF09\u3067\u306A\u3044\u3082\u306E\u304C\u3042\u308A\u307E\u3059: ${unknown.join(", ")}`, `--skip-reviewer contains something that is not a reviewer of this Run (${configured.join(", ")}): ${unknown.join(", ")}`));
   }
   const reviewers = configured.filter((id) => !skipped.includes(id));
   if (reviewers.length === 0) {
-    throw new Error("--skip-reviewer \u3067\u30EC\u30D3\u30E5\u30A2\u30FC\u3092\u5168\u54E1\u5916\u3059\u3053\u3068\u306F\u3067\u304D\u307E\u305B\u3093\u3002\u30EC\u30D3\u30E5\u30FC\u7121\u3057\u3067\u9032\u3081\u308B\u306A\u3089\u3001Run \u3092 --abort \u3057\u3066\u30EB\u30FC\u30D7\u306E\u5916\u3067\u30B3\u30DF\u30C3\u30C8\u3057\u3066\u304F\u3060\u3055\u3044");
+    throw new Error(t("--skip-reviewer \u3067\u30EC\u30D3\u30E5\u30A2\u30FC\u3092\u5168\u54E1\u5916\u3059\u3053\u3068\u306F\u3067\u304D\u307E\u305B\u3093\u3002\u30EC\u30D3\u30E5\u30FC\u7121\u3057\u3067\u9032\u3081\u308B\u306A\u3089\u3001Run \u3092 --abort \u3057\u3066\u30EB\u30FC\u30D7\u306E\u5916\u3067\u30B3\u30DF\u30C3\u30C8\u3057\u3066\u304F\u3060\u3055\u3044", "--skip-reviewer cannot skip every reviewer. To go on without a review, abort the Run with --abort and commit outside the loop"));
   }
   return reviewers;
 };
@@ -2316,7 +2349,7 @@ var addAgyAllowRules = (state, rules) => {
   if (rules === undefined)
     return state;
   if (!state.config.reviewers.includes("agy")) {
-    throw new Error(`--agy-allow-rule \u306F agy \u304C\u30EC\u30D3\u30E5\u30A2\u30FC\u306E Run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059\uFF08\u3053\u306E Run \u306E\u30EC\u30D3\u30E5\u30A2\u30FC: ${state.config.reviewers.join(", ")}\uFF09`);
+    throw new Error(t(`--agy-allow-rule \u306F agy \u304C\u30EC\u30D3\u30E5\u30A2\u30FC\u306E Run \u3067\u3060\u3051\u4F7F\u3048\u307E\u3059\uFF08\u3053\u306E Run \u306E\u30EC\u30D3\u30E5\u30A2\u30FC: ${state.config.reviewers.join(", ")}\uFF09`, `--agy-allow-rule can only be used in a Run that has agy as a reviewer (reviewers of this Run: ${state.config.reviewers.join(", ")})`));
   }
   const { agy } = state.config;
   return {
@@ -2341,8 +2374,8 @@ var readReusableRun = async (path, expected) => {
 };
 var renderLog = (attempt, elapsedSeconds) => [
   `$ ${attempt.commandLine}`,
-  attempt.process === null ? `\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F elapsed=${elapsedSeconds}s` : `exit=${attempt.process.exitCode} timedOut=${attempt.process.timedOut} elapsed=${elapsedSeconds}s`,
-  `\u7D50\u679C: ${attempt.outcome.ok ? "\u6210\u529F" : `\u5931\u6557: ${attempt.outcome.message}`}`,
+  attempt.process === null ? t(`\u8D77\u52D5\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F elapsed=${elapsedSeconds}s`, `could not start elapsed=${elapsedSeconds}s`) : `exit=${attempt.process.exitCode} timedOut=${attempt.process.timedOut} elapsed=${elapsedSeconds}s`,
+  t(`\u7D50\u679C: ${attempt.outcome.ok ? "\u6210\u529F" : `\u5931\u6557: ${attempt.outcome.message}`}`, `Result: ${attempt.outcome.ok ? "success" : `failure: ${attempt.outcome.message}`}`),
   ...attempt.notes,
   "",
   "--- stderr ---",
@@ -2393,30 +2426,30 @@ var main = async (args) => {
   const reviewerIds = resolveRoundReviewers(state.config.reviewers, parseReviewerList(values.get("--skip-reviewer"), "--skip-reviewer") ?? []);
   const reviewerConfig = roundReviewerConfig(state.config, values);
   if (staleReviewing) {
-    console.log(`\u6CE8\u610F: \u524D\u56DE\u306E\u30EC\u30D3\u30E5\u30FC\u304C reviewing \u306E\u307E\u307E\u6253\u3061\u5207\u308A\u6642\u9593\uFF08${state.config.timeoutMinutes} \u5206\uFF09\u3092\u904E\u304E\u3001\u30EC\u30D3\u30E5\u30A2\u30FC\u3082\u7D42\u308F\u3063\u3066\u3044\u307E\u3057\u305F\uFF08\u958B\u59CB ${minutesSince(state.updatedAt, now)} \u5206\u524D\uFF09\u3002\u4E2D\u65AD\u3068\u307F\u306A\u3057\u3066\u518D\u5B9F\u884C\u3057\u307E\u3059`);
+    console.log(t(`\u6CE8\u610F: \u524D\u56DE\u306E\u30EC\u30D3\u30E5\u30FC\u304C reviewing \u306E\u307E\u307E\u6253\u3061\u5207\u308A\u6642\u9593\uFF08${state.config.timeoutMinutes} \u5206\uFF09\u3092\u904E\u304E\u3001\u30EC\u30D3\u30E5\u30A2\u30FC\u3082\u7D42\u308F\u3063\u3066\u3044\u307E\u3057\u305F\uFF08\u958B\u59CB ${minutesSince(state.updatedAt, now)} \u5206\u524D\uFF09\u3002\u4E2D\u65AD\u3068\u307F\u306A\u3057\u3066\u518D\u5B9F\u884C\u3057\u307E\u3059`, `Warning: the previous review was still marked as reviewing after the timeout (${state.config.timeoutMinutes} min), and its reviewers had exited (started ${minutesSince(state.updatedAt, now)} min ago). Treating it as interrupted and rerunning`));
   }
   const git = createGitRunner(root);
   const tree = await snapshotWorkingTree(git);
   if (!await hasDiff(git, "HEAD", tree)) {
-    throw new Error("\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\u306E\u5909\u66F4\u304C\u3042\u308A\u307E\u305B\u3093\uFF08HEAD \u3068\u4F5C\u696D\u30C4\u30EA\u30FC\u304C\u540C\u3058\u5185\u5BB9\u3067\u3059\uFF09");
+    throw new Error(t("\u30EC\u30D3\u30E5\u30FC\u5BFE\u8C61\u306E\u5909\u66F4\u304C\u3042\u308A\u307E\u305B\u3093\uFF08HEAD \u3068\u4F5C\u696D\u30C4\u30EA\u30FC\u304C\u540C\u3058\u5185\u5BB9\u3067\u3059\uFF09", "There are no changes to review (the working tree is the same as HEAD)"));
   }
   const previousTree = round === 1 ? null : state.snapshots[String(state.round)] ?? null;
   if (round > 1 && previousTree === null) {
-    throw new Error(`\u30E9\u30A6\u30F3\u30C9 ${state.round} \u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u304C\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u306B\u3042\u308A\u307E\u305B\u3093`);
+    throw new Error(t(`\u30E9\u30A6\u30F3\u30C9 ${state.round} \u306E\u30B9\u30CA\u30C3\u30D7\u30B7\u30E7\u30C3\u30C8\u304C\u72B6\u614B\u30D5\u30A1\u30A4\u30EB\u306B\u3042\u308A\u307E\u305B\u3093`, `The state file has no snapshot for round ${state.round}`));
   }
   if (previousTree !== null && !await hasDiff(git, previousTree, tree)) {
-    throw new Error("\u524D\u56DE\u306E\u30EC\u30D3\u30E5\u30FC\u304B\u3089\u4F5C\u696D\u30C4\u30EA\u30FC\u306B\u5909\u66F4\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u8868\u3067 addressed \u306B\u3057\u305F\u6240\u898B\u306E\u4FEE\u6B63\u304C\u5165\u3063\u3066\u3044\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044");
+    throw new Error(t("\u524D\u56DE\u306E\u30EC\u30D3\u30E5\u30FC\u304B\u3089\u4F5C\u696D\u30C4\u30EA\u30FC\u306B\u5909\u66F4\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u5BFE\u5FDC\u8868\u3067 addressed \u306B\u3057\u305F\u6240\u898B\u306E\u4FEE\u6B63\u304C\u5165\u3063\u3066\u3044\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044", "The working tree has not changed since the previous review. Check that the fixes for the findings marked addressed are in place"));
   }
   const defaultRequestName = roundFileName(1, "request.md");
   const requestArg = values.get("--request");
   const requestPath = requestArg === undefined ? runFilePath(workDir, state.runId, defaultRequestName) : resolveRepoPath(root, requestArg);
   const requestText = await readTextIfExists(requestPath);
   if (requestText === null) {
-    throw new Error(`\u4F9D\u983C\u66F8\u304C\u3042\u308A\u307E\u305B\u3093: ${requestPath}\u3002write-review-request \u30B9\u30AD\u30EB\u3092 --out ${runFileDisplayPath(state.runId, defaultRequestName)} \u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044`);
+    throw new Error(t(`\u4F9D\u983C\u66F8\u304C\u3042\u308A\u307E\u305B\u3093: ${requestPath}\u3002write-review-request \u30B9\u30AD\u30EB\u3092 --out ${runFileDisplayPath(state.runId, defaultRequestName)} --language ${state.config.language} \u3067\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044`, `The review request is missing: ${requestPath}. Run the write-review-request skill with --out ${runFileDisplayPath(state.runId, defaultRequestName)} --language ${state.config.language}`));
   }
   const request = requestText.trim();
   if (request === "") {
-    throw new Error(`\u4F9D\u983C\u66F8\u304C\u7A7A\u3067\u3059: ${requestPath}`);
+    throw new Error(t(`\u4F9D\u983C\u66F8\u304C\u7A7A\u3067\u3059: ${requestPath}`, `The review request is empty: ${requestPath}`));
   }
   const previousRound = previousTree === null ? [] : await loadPreviousRound(workDir, state.runId, state.round);
   const prompt = buildReviewerPrompt(reviewer_prompt_default, {
@@ -2464,19 +2497,20 @@ var main = async (args) => {
   const fail = async (message) => {
     await stateWrites;
     await writeRunState({ ...state, phase: "review_failed", lastError: message, reviewPids: {} }, workDir);
-    throw new Error(`${message}
-\u539F\u56E0\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u5BFE\u51E6\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u4E0A\u306E\u7406\u7531\u306B\u5BFE\u51E6\u304C\u66F8\u304B\u308C\u3066\u3044\u306A\u3051\u308C\u3070\u3001\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3059\u308B\u304B\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u307E\u3059\uFF08\u6210\u529F\u3057\u305F\u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u7D50\u679C\u306F\u3001\u4F5C\u696D\u30C4\u30EA\u30FC\u3092\u5909\u3048\u306A\u3051\u308C\u3070\u518D\u5B9F\u884C\u3067\u4F7F\u3044\u56DE\u3057\u307E\u3059\uFF09`);
+    throw new Error(t(`${message}
+\u539F\u56E0\u3092\u78BA\u304B\u3081\u3066\u304B\u3089\u5BFE\u51E6\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u4E0A\u306E\u7406\u7531\u306B\u5BFE\u51E6\u304C\u66F8\u304B\u308C\u3066\u3044\u306A\u3051\u308C\u3070\u3001\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3059\u308B\u304B\u3001\u4F9D\u983C\u8005\u306B\u5831\u544A\u3057\u307E\u3059\uFF08\u6210\u529F\u3057\u305F\u30EC\u30D3\u30E5\u30A2\u30FC\u306E\u7D50\u679C\u306F\u3001\u4F5C\u696D\u30C4\u30EA\u30FC\u3092\u5909\u3048\u306A\u3051\u308C\u3070\u518D\u5B9F\u884C\u3067\u4F7F\u3044\u56DE\u3057\u307E\u3059\uFF09`, `${message}
+Find the cause before acting. If the reason above does not say what to do, rerun the same command or report to the user (results from reviewers that succeeded are reused in a rerun as long as the working tree does not change)`));
   };
-  console.log(`\u30EC\u30D3\u30E5\u30FC\u3092\u4F9D\u983C\u3057\u307E\u3059\uFF08Run ${state.runId} / \u30E9\u30A6\u30F3\u30C9 ${round} / \u6253\u3061\u5207\u308A ${timeoutMinutes} \u5206\uFF09`);
+  console.log(t(`\u30EC\u30D3\u30E5\u30FC\u3092\u4F9D\u983C\u3057\u307E\u3059\uFF08Run ${state.runId} / \u30E9\u30A6\u30F3\u30C9 ${round} / \u6253\u3061\u5207\u308A ${timeoutMinutes} \u5206\uFF09`, `Requesting a review (Run ${state.runId} / round ${round} / timeout ${timeoutMinutes} min)`));
   for (const id of reviewerIds) {
-    console.log(`- ${describeReviewerConfig(reviewerConfig, id)}${reused.has(id) ? ": \u524D\u56DE\u306E\u6210\u529F\u3057\u305F\u7D50\u679C\u3092\u4F7F\u3044\u56DE\u3059" : ""}`);
+    console.log(`- ${describeReviewerConfig(reviewerConfig, id)}${reused.has(id) ? t(": \u524D\u56DE\u306E\u6210\u529F\u3057\u305F\u7D50\u679C\u3092\u4F7F\u3044\u56DE\u3059", ": reusing the previous successful result") : ""}`);
   }
   if (pending.includes("agy") && state.config.agy.allowRules.length > 0) {
-    console.log(`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${state.config.agy.allowRules.join(", ")}`);
+    console.log(t(`- agy \u306B\u6E21\u3059\u8A31\u53EF\u30EB\u30FC\u30EB: ${state.config.agy.allowRules.join(", ")}`, `- Permission rules passed to agy: ${state.config.agy.allowRules.join(", ")}`));
   }
   const skipped = state.config.reviewers.filter((id) => !reviewerIds.includes(id));
   if (skipped.length > 0) {
-    console.log(`- \u4ECA\u56DE\u306F\u5916\u3059: ${skipped.map((id) => REVIEWER_LABELS[id]).join("\u3001")}`);
+    console.log(t(`- \u4ECA\u56DE\u306F\u5916\u3059: ${skipped.map((id) => REVIEWER_LABELS[id]).join("\u3001")}`, `- Skipped this time: ${skipped.map((id) => REVIEWER_LABELS[id]).join(", ")}`));
   }
   const attempts = await Promise.all(pending.map(async (id) => {
     const { model, effort } = reviewerSettings(reviewerConfig, id);
@@ -2517,7 +2551,7 @@ var main = async (args) => {
     try {
       await writeText(runFilePath(workDir, state.runId, logName(id)), renderLog(attempt, elapsedSeconds));
     } catch (error) {
-      logError = `\u30ED\u30B0\u3092\u66F8\u3051\u307E\u305B\u3093: ${errorMessage(error)}`;
+      logError = t(`\u30ED\u30B0\u3092\u66F8\u3051\u307E\u305B\u3093: ${errorMessage(error)}`, `cannot write the log: ${errorMessage(error)}`);
     }
     if (!attempt.outcome.ok) {
       return { id, ok: false, message: attempt.outcome.message };
@@ -2534,24 +2568,24 @@ var main = async (args) => {
     };
     await writeJson(runFilePath(workDir, state.runId, outputName(id)), run);
     if (logError !== null)
-      console.log(`\u6CE8\u610F: ${REVIEWER_LABELS[id]} \u306E${logError}`);
+      console.log(t(`\u6CE8\u610F: ${REVIEWER_LABELS[id]} \u306E${logError}`, `Warning: ${REVIEWER_LABELS[id]}: ${logError}`));
     return { id, ok: true, run };
   }));
   const failures = attempts.filter((attempt) => !attempt.ok);
   if (failures.length > 0) {
     return fail([
-      `\u30EC\u30D3\u30E5\u30FC\u306B\u5931\u6557\u3057\u305F\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u3042\u308A\u307E\u3059\uFF08\u30E9\u30A6\u30F3\u30C9 ${round}\uFF09:`,
-      ...failures.map((failure) => `- ${REVIEWER_LABELS[failure.id]}: ${failure.message}\uFF08\u30ED\u30B0: ${runFileDisplayPath(state.runId, logName(failure.id))}\uFF09`)
+      t(`\u30EC\u30D3\u30E5\u30FC\u306B\u5931\u6557\u3057\u305F\u30EC\u30D3\u30E5\u30A2\u30FC\u304C\u3042\u308A\u307E\u3059\uFF08\u30E9\u30A6\u30F3\u30C9 ${round}\uFF09:`, `Some reviewers failed (round ${round}):`),
+      ...failures.map((failure) => t(`- ${REVIEWER_LABELS[failure.id]}: ${failure.message}\uFF08\u30ED\u30B0: ${runFileDisplayPath(state.runId, logName(failure.id))}\uFF09`, `- ${REVIEWER_LABELS[failure.id]}: ${failure.message} (log: ${runFileDisplayPath(state.runId, logName(failure.id))})`))
     ].join(`
 `));
   }
   if (await snapshotWorkingTree(git) !== tree) {
-    return fail("\u30EC\u30D3\u30E5\u30FC\u4E2D\u306B\u4F5C\u696D\u30C4\u30EA\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u306E\u9593\u306F\u4F5C\u696D\u30C4\u30EA\u30FC\u3092\u5909\u3048\u305A\u306B\u3001\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044");
+    return fail(t("\u30EC\u30D3\u30E5\u30FC\u4E2D\u306B\u4F5C\u696D\u30C4\u30EA\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u306E\u9593\u306F\u4F5C\u696D\u30C4\u30EA\u30FC\u3092\u5909\u3048\u305A\u306B\u3001\u540C\u3058\u30B3\u30DE\u30F3\u30C9\u3067\u518D\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044", "The working tree changed during the review. Rerun the same command, and do not change the working tree while the review is running"));
   }
   const runs = reviewerIds.map((id) => {
     const run = reused.get(id) ?? attempts.find((attempt) => attempt.id === id && attempt.ok)?.run;
     if (run === undefined)
-      throw new Error(`${id} \u306E\u7D50\u679C\u304C\u3042\u308A\u307E\u305B\u3093`);
+      throw new Error(t(`${id} \u306E\u7D50\u679C\u304C\u3042\u308A\u307E\u305B\u3093`, `No result for ${id}`));
     return run;
   });
   const result = mergeReviewerRuns(runs, {
@@ -2571,13 +2605,40 @@ var main = async (args) => {
     reviewPids: {},
     lastError: null
   }, workDir);
-  const elapsed = runs.map((run) => `${REVIEWER_LABELS[run.reviewer]} ${run.elapsedSeconds} \u79D2`).join(" / ");
-  console.log(`\u30EC\u30D3\u30E5\u30FC\u304C\u7D42\u308F\u308A\u307E\u3057\u305F\uFF08\u6240\u8981 ${elapsed}\uFF09`);
+  const elapsed = runs.map((run) => t(`${REVIEWER_LABELS[run.reviewer]} ${run.elapsedSeconds} \u79D2`, `${REVIEWER_LABELS[run.reviewer]} ${run.elapsedSeconds} s`)).join(" / ");
+  console.log(t(`\u30EC\u30D3\u30E5\u30FC\u304C\u7D42\u308F\u308A\u307E\u3057\u305F\uFF08\u6240\u8981 ${elapsed}\uFF09`, `The review is done (took ${elapsed})`));
   console.log("");
   console.log(renderReviewResult(result));
   console.log("");
   console.log(renderNextStep(state, round));
 };
 
+// src/lib/run-main.ts
+import { join as join7 } from "path";
+var detectLanguage = async (args, cwd) => {
+  const index = args.indexOf("--language");
+  const fromArgs = index === -1 ? undefined : args[index + 1];
+  if (isLanguage(fromArgs))
+    return fromArgs;
+  try {
+    const root = await findRepoRoot(cwd);
+    const text = root === null ? null : await readTextIfExists(join7(root, PROJECT_CONFIG_PATH));
+    const language = text === null ? undefined : JSON.parse(text)?.language;
+    return isLanguage(language) ? language : DEFAULT_LANGUAGE;
+  } catch {
+    return DEFAULT_LANGUAGE;
+  }
+};
+var runMain = async (main) => {
+  const args = process.argv.slice(2);
+  try {
+    setLanguage(await detectLanguage(args, process.cwd()));
+    await main(args);
+  } catch (error) {
+    console.error(errorMessage(error));
+    process.exitCode = 1;
+  }
+};
+
 // src/bin/request-review.ts
-await runMain(() => main(process.argv.slice(2)));
+await runMain(main);

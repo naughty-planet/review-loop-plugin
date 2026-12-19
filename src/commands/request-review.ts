@@ -76,9 +76,10 @@ import {
 	parsePositiveInteger,
 	scriptCommand,
 } from '../lib/util';
+import { t } from '../lib/i18n';
 
 const usage = (): string =>
-	`Usage: ${scriptCommand('request-review')} [--run <run-id>] [--request <依頼書のパス>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--agy-allow-rule <mcp(サーバー/ツール)>[,...]] [--skip-reviewer <${REVIEWER_IDS.join('|')}>[,...]] [--timeout-minutes <n>] [--max-rounds <n>]`;
+	`Usage: ${scriptCommand('request-review')} [--run <run-id>] [--request <${t('依頼書のパス', 'path to the review request')}>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--agy-allow-rule <mcp(${t('サーバー/ツール', 'server/tool')})>[,...]] [--skip-reviewer <${REVIEWER_IDS.join('|')}>[,...]] [--timeout-minutes <n>] [--max-rounds <n>]`;
 
 /**
  * レビューを依頼できる工程。review_failed は同じラウンドのやり直し。ready_to_finish / awaiting_confirmation は、
@@ -147,7 +148,10 @@ export const checkReviewRequest = (input: {
 		if (extendedMaxRounds <= state.round)
 			return {
 				ok: false,
-				message: `--max-rounds は現在のラウンド ${state.round} より大きい値にしてください: ${extendedMaxRounds}`,
+				message: t(
+					`--max-rounds は現在のラウンド ${state.round} より大きい値にしてください: ${extendedMaxRounds}`,
+					`--max-rounds must be greater than the current round ${state.round}: ${extendedMaxRounds}`,
+				),
 			};
 		state = {
 			...state,
@@ -162,23 +166,35 @@ export const checkReviewRequest = (input: {
 			const alive = alivePids(state.reviewPids, processAlive);
 			const pidNote =
 				alive.length > 0
-					? `${alive.map(([id, pid]) => `${id} の pid ${pid}`).join('、')} が動いています。`
+					? t(
+						`${alive.map(([id, pid]) => `${id} の pid ${pid}`).join('、')} が動いています。`,
+						`Still running: ${alive.map(([id, pid]) => `${id} (pid ${pid})`).join(', ')}. `,
+					)
 					: '';
 			return {
 				ok: false,
-				message: `Run ${state.runId} はレビューを実行中です（開始 ${minutesSince(state.updatedAt, now)} 分前）。${pidNote}完了を待ってください。打ち切り時間 ${state.config.timeoutMinutes} 分を過ぎ、レビュアーがすべて終わっていれば、中断とみなして同じコマンドで再実行できます`,
+				message: t(
+					`Run ${state.runId} はレビューを実行中です（開始 ${minutesSince(state.updatedAt, now)} 分前）。${pidNote}完了を待ってください。打ち切り時間 ${state.config.timeoutMinutes} 分を過ぎ、レビュアーがすべて終わっていれば、中断とみなして同じコマンドで再実行できます`,
+					`A review is running for Run ${state.runId} (started ${minutesSince(state.updatedAt, now)} min ago). ${pidNote}Wait for it to finish. Once the ${state.config.timeoutMinutes} min timeout has passed and every reviewer has exited, it is treated as interrupted and you can rerun the same command`,
+				),
 			};
 		}
 		return {
 			ok: false,
-			message: `Run ${state.runId} は「${PHASE_LABELS[state.phase]}」（${state.phase}）のため、レビューを依頼できません。ラウンド上限に達した Run は、依頼者が続行を選んだときだけ --max-rounds <n> で上限を増やして再開できます`,
+			message: t(
+				`Run ${state.runId} は「${PHASE_LABELS[state.phase]}」（${state.phase}）のため、レビューを依頼できません。ラウンド上限に達した Run は、依頼者が続行を選んだときだけ --max-rounds <n> で上限を増やして再開できます`,
+				`A review cannot be requested for Run ${state.runId}: ${PHASE_LABELS[state.phase]} (${state.phase}). A Run that reached the round limit can be resumed by raising the limit with --max-rounds <n>, only when the user chose to continue`,
+			),
 		};
 	}
 	const round = state.round + 1;
 	if (round > state.config.maxRounds)
 		return {
 			ok: false,
-			message: `最大ラウンド数 ${state.config.maxRounds} に達しています。残った所見と対応を依頼者に報告してください`,
+			message: t(
+				`最大ラウンド数 ${state.config.maxRounds} に達しています。残った所見と対応を依頼者に報告してください`,
+				`The maximum of ${state.config.maxRounds} rounds has been reached. Report the remaining findings and their dispositions to the user`,
+			),
 		};
 	return { ok: true, state, round, staleReviewing };
 };
@@ -191,7 +207,10 @@ const readRunText = async (
 	const text = await readTextIfExists(runFilePath(workDir, runId, fileName));
 	if (text === null) {
 		throw new Error(
-			`ファイルがありません: ${runFileDisplayPath(runId, fileName)}`,
+			t(
+				`ファイルがありません: ${runFileDisplayPath(runId, fileName)}`,
+				`File not found: ${runFileDisplayPath(runId, fileName)}`,
+			),
 		);
 	}
 	return text;
@@ -220,7 +239,10 @@ export const loadPreviousRound = async (
 		const item = byId.get(finding.id);
 		if (!item) {
 			throw new Error(
-				`${runFileDisplayPath(runId, dispositionsName)} に ${finding.id} の対応がありません`,
+				t(
+					`${runFileDisplayPath(runId, dispositionsName)} に ${finding.id} の対応がありません`,
+					`${runFileDisplayPath(runId, dispositionsName)} has no disposition for ${finding.id}`,
+				),
 			);
 		}
 		return { finding, disposition: item.disposition, note: item.note };
@@ -229,10 +251,19 @@ export const loadPreviousRound = async (
 
 export const renderNextStep = (state: RunState, round: number): string =>
 	[
-		'### 次の工程',
-		'1. 各所見を現物（コード・git diff・テストの実行）で検証し、addressed / rejected / out_of_scope に分ける（所見の主張をそのまま信じず、却下も推測でしない）',
-		`2. out_of_scope にする所見は、先に ${state.config.outOfScopeFile} の一覧へ、発見元「review-loop ${state.runId} <所見 ID>」の行を追記する（ファイルが無ければ record-dispositions が雛形を作る）`,
-		`3. 対応表を ${runFileDisplayPath(state.runId, roundFileName(round, 'dispositions.json'))} に書き、${scriptCommand('record-dispositions')} --run ${state.runId} を実行する（所見 0 件なら --none）。note は${LANGUAGE_LABELS[state.config.language]}で書く`,
+		t('### 次の工程', '### Next step'),
+		t(
+			'1. 各所見を現物（コード・git diff・テストの実行）で検証し、addressed / rejected / out_of_scope に分ける（所見の主張をそのまま信じず、却下も推測でしない）',
+			'1. Check each finding against the actual code, git diff and test runs, and classify it as addressed / rejected / out_of_scope (do not take its claims at face value, and do not reject on a guess)',
+		),
+		t(
+			`2. out_of_scope にする所見は、先に ${state.config.outOfScopeFile} の一覧へ、発見元「review-loop ${state.runId} <所見 ID>」の行を追記する（ファイルが無ければ record-dispositions が雛形を作る）`,
+			`2. For a finding you mark out_of_scope, first add a row to the list in ${state.config.outOfScopeFile} whose source column is "review-loop ${state.runId} <finding ID>" (if the file does not exist, record-dispositions creates it from a template)`,
+		),
+		t(
+			`3. 対応表を ${runFileDisplayPath(state.runId, roundFileName(round, 'dispositions.json'))} に書き、${scriptCommand('record-dispositions')} --run ${state.runId} を実行する（所見 0 件なら --none）。note は${LANGUAGE_LABELS[state.config.language]}で書く`,
+			`3. Write the disposition table to ${runFileDisplayPath(state.runId, roundFileName(round, 'dispositions.json'))} and run ${scriptCommand('record-dispositions')} --run ${state.runId} (with --none if there are no findings). Write the notes in ${LANGUAGE_LABELS[state.config.language]}`,
+		),
 	].join('\n');
 
 const fileExists = async (path: string): Promise<boolean> => {
@@ -252,13 +283,19 @@ export const resolveRoundReviewers = (
 	const unknown = skipped.filter((id) => !configured.includes(id));
 	if (unknown.length > 0) {
 		throw new Error(
-			`--skip-reviewer に、この Run のレビュアー（${configured.join(', ')}）でないものがあります: ${unknown.join(', ')}`,
+			t(
+				`--skip-reviewer に、この Run のレビュアー（${configured.join(', ')}）でないものがあります: ${unknown.join(', ')}`,
+				`--skip-reviewer contains something that is not a reviewer of this Run (${configured.join(', ')}): ${unknown.join(', ')}`,
+			),
 		);
 	}
 	const reviewers = configured.filter((id) => !skipped.includes(id));
 	if (reviewers.length === 0) {
 		throw new Error(
-			'--skip-reviewer でレビュアーを全員外すことはできません。レビュー無しで進めるなら、Run を --abort してループの外でコミットしてください',
+			t(
+				'--skip-reviewer でレビュアーを全員外すことはできません。レビュー無しで進めるなら、Run を --abort してループの外でコミットしてください',
+				'--skip-reviewer cannot skip every reviewer. To go on without a review, abort the Run with --abort and commit outside the loop',
+			),
 		);
 	}
 	return reviewers;
@@ -275,7 +312,10 @@ export const addAgyAllowRules = (
 	if (rules === undefined) return state;
 	if (!state.config.reviewers.includes('agy')) {
 		throw new Error(
-			`--agy-allow-rule は agy がレビュアーの Run でだけ使えます（この Run のレビュアー: ${state.config.reviewers.join(', ')}）`,
+			t(
+				`--agy-allow-rule は agy がレビュアーの Run でだけ使えます（この Run のレビュアー: ${state.config.reviewers.join(', ')}）`,
+				`--agy-allow-rule can only be used in a Run that has agy as a reviewer (reviewers of this Run: ${state.config.reviewers.join(', ')})`,
+			),
 		);
 	}
 	const { agy } = state.config;
@@ -317,9 +357,12 @@ const renderLog = (attempt: ReviewerAttempt, elapsedSeconds: number): string =>
 	[
 		`$ ${attempt.commandLine}`,
 		attempt.process === null
-			? `起動できませんでした elapsed=${elapsedSeconds}s`
+			? t(`起動できませんでした elapsed=${elapsedSeconds}s`, `could not start elapsed=${elapsedSeconds}s`)
 			: `exit=${attempt.process.exitCode} timedOut=${attempt.process.timedOut} elapsed=${elapsedSeconds}s`,
-		`結果: ${attempt.outcome.ok ? '成功' : `失敗: ${attempt.outcome.message}`}`,
+		t(
+			`結果: ${attempt.outcome.ok ? '成功' : `失敗: ${attempt.outcome.message}`}`,
+			`Result: ${attempt.outcome.ok ? 'success' : `failure: ${attempt.outcome.message}`}`,
+		),
 		...attempt.notes,
 		'',
 		'--- stderr ---',
@@ -386,7 +429,10 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const reviewerConfig = roundReviewerConfig(state.config, values);
 	if (staleReviewing) {
 		console.log(
-			`注意: 前回のレビューが reviewing のまま打ち切り時間（${state.config.timeoutMinutes} 分）を過ぎ、レビュアーも終わっていました（開始 ${minutesSince(state.updatedAt, now)} 分前）。中断とみなして再実行します`,
+			t(
+				`注意: 前回のレビューが reviewing のまま打ち切り時間（${state.config.timeoutMinutes} 分）を過ぎ、レビュアーも終わっていました（開始 ${minutesSince(state.updatedAt, now)} 分前）。中断とみなして再実行します`,
+				`Warning: the previous review was still marked as reviewing after the timeout (${state.config.timeoutMinutes} min), and its reviewers had exited (started ${minutesSince(state.updatedAt, now)} min ago). Treating it as interrupted and rerunning`,
+			),
 		);
 	}
 
@@ -394,19 +440,25 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const tree = await snapshotWorkingTree(git);
 	if (!(await hasDiff(git, 'HEAD', tree))) {
 		throw new Error(
-			'レビュー対象の変更がありません（HEAD と作業ツリーが同じ内容です）',
+			t(
+				'レビュー対象の変更がありません（HEAD と作業ツリーが同じ内容です）',
+				'There are no changes to review (the working tree is the same as HEAD)',
+			),
 		);
 	}
 	const previousTree =
 		round === 1 ? null : (state.snapshots[String(state.round)] ?? null);
 	if (round > 1 && previousTree === null) {
 		throw new Error(
-			`ラウンド ${state.round} のスナップショットが状態ファイルにありません`,
+			t(`ラウンド ${state.round} のスナップショットが状態ファイルにありません`, `The state file has no snapshot for round ${state.round}`),
 		);
 	}
 	if (previousTree !== null && !(await hasDiff(git, previousTree, tree))) {
 		throw new Error(
-			'前回のレビューから作業ツリーに変更がありません。対応表で addressed にした所見の修正が入っているか確認してください',
+			t(
+				'前回のレビューから作業ツリーに変更がありません。対応表で addressed にした所見の修正が入っているか確認してください',
+				'The working tree has not changed since the previous review. Check that the fixes for the findings marked addressed are in place',
+			),
 		);
 	}
 
@@ -419,12 +471,15 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const requestText = await readTextIfExists(requestPath);
 	if (requestText === null) {
 		throw new Error(
-			`依頼書がありません: ${requestPath}。write-review-request スキルを --out ${runFileDisplayPath(state.runId, defaultRequestName)} で実行してください`,
+			t(
+				`依頼書がありません: ${requestPath}。write-review-request スキルを --out ${runFileDisplayPath(state.runId, defaultRequestName)} --language ${state.config.language} で実行してください`,
+				`The review request is missing: ${requestPath}. Run the write-review-request skill with --out ${runFileDisplayPath(state.runId, defaultRequestName)} --language ${state.config.language}`,
+			),
 		);
 	}
 	const request = requestText.trim();
 	if (request === '') {
-		throw new Error(`依頼書が空です: ${requestPath}`);
+		throw new Error(t(`依頼書が空です: ${requestPath}`, `The review request is empty: ${requestPath}`));
 	}
 
 	const previousRound =
@@ -502,24 +557,39 @@ export const main = async (args: readonly string[]): Promise<void> => {
 			workDir,
 		);
 		throw new Error(
-			`${message}\n原因を確かめてから対処してください。上の理由に対処が書かれていなければ、同じコマンドで再実行するか、依頼者に報告します（成功したレビュアーの結果は、作業ツリーを変えなければ再実行で使い回します）`,
+			t(
+				`${message}\n原因を確かめてから対処してください。上の理由に対処が書かれていなければ、同じコマンドで再実行するか、依頼者に報告します（成功したレビュアーの結果は、作業ツリーを変えなければ再実行で使い回します）`,
+				`${message}\nFind the cause before acting. If the reason above does not say what to do, rerun the same command or report to the user (results from reviewers that succeeded are reused in a rerun as long as the working tree does not change)`,
+			),
 		);
 	};
 
 	console.log(
-		`レビューを依頼します（Run ${state.runId} / ラウンド ${round} / 打ち切り ${timeoutMinutes} 分）`,
+		t(
+			`レビューを依頼します（Run ${state.runId} / ラウンド ${round} / 打ち切り ${timeoutMinutes} 分）`,
+			`Requesting a review (Run ${state.runId} / round ${round} / timeout ${timeoutMinutes} min)`,
+		),
 	);
 	for (const id of reviewerIds) {
 		console.log(
-			`- ${describeReviewerConfig(reviewerConfig, id)}${reused.has(id) ? ': 前回の成功した結果を使い回す' : ''}`,
+			`- ${describeReviewerConfig(reviewerConfig, id)}${reused.has(id) ? t(
+				': 前回の成功した結果を使い回す',
+				': reusing the previous successful result',
+			) : ''}`,
 		);
 	}
 	if (pending.includes('agy') && state.config.agy.allowRules.length > 0) {
-		console.log(`- agy に渡す許可ルール: ${state.config.agy.allowRules.join(', ')}`);
+		console.log(t(
+			`- agy に渡す許可ルール: ${state.config.agy.allowRules.join(', ')}`,
+			`- Permission rules passed to agy: ${state.config.agy.allowRules.join(', ')}`,
+		));
 	}
 	const skipped = state.config.reviewers.filter((id) => !reviewerIds.includes(id));
 	if (skipped.length > 0) {
-		console.log(`- 今回は外す: ${skipped.map((id) => REVIEWER_LABELS[id]).join('、')}`);
+		console.log(t(
+			`- 今回は外す: ${skipped.map((id) => REVIEWER_LABELS[id]).join('、')}`,
+			`- Skipped this time: ${skipped.map((id) => REVIEWER_LABELS[id]).join(', ')}`,
+		));
 	}
 
 	const attempts = await Promise.all(
@@ -566,7 +636,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 					renderLog(attempt, elapsedSeconds),
 				);
 			} catch (error) {
-				logError = `ログを書けません: ${errorMessage(error)}`;
+				logError = t(`ログを書けません: ${errorMessage(error)}`, `cannot write the log: ${errorMessage(error)}`);
 			}
 			if (!attempt.outcome.ok) {
 				return { id, ok: false as const, message: attempt.outcome.message };
@@ -583,7 +653,10 @@ export const main = async (args: readonly string[]): Promise<void> => {
 			};
 			// 他のレビュアーが失敗しても、再実行で使い回せるよう先に保存する
 			await writeJson(runFilePath(workDir, state.runId, outputName(id)), run);
-			if (logError !== null) console.log(`注意: ${REVIEWER_LABELS[id]} の${logError}`);
+			if (logError !== null) console.log(t(
+				`注意: ${REVIEWER_LABELS[id]} の${logError}`,
+				`Warning: ${REVIEWER_LABELS[id]}: ${logError}`,
+			));
 			return { id, ok: true as const, run };
 		}),
 	);
@@ -592,10 +665,13 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	if (failures.length > 0) {
 		return fail(
 			[
-				`レビューに失敗したレビュアーがあります（ラウンド ${round}）:`,
+				t(`レビューに失敗したレビュアーがあります（ラウンド ${round}）:`, `Some reviewers failed (round ${round}):`),
 				...failures.map(
 					(failure) =>
-						`- ${REVIEWER_LABELS[failure.id]}: ${failure.message}（ログ: ${runFileDisplayPath(state.runId, logName(failure.id))}）`,
+						t(
+							`- ${REVIEWER_LABELS[failure.id]}: ${failure.message}（ログ: ${runFileDisplayPath(state.runId, logName(failure.id))}）`,
+							`- ${REVIEWER_LABELS[failure.id]}: ${failure.message} (log: ${runFileDisplayPath(state.runId, logName(failure.id))})`,
+						),
 				),
 			].join('\n'),
 		);
@@ -603,14 +679,17 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	// レビュー中に作業ツリーが変わったら、所見がどの内容に対するものか分からない（レビュアーが書き換えた場合も含む）
 	if ((await snapshotWorkingTree(git)) !== tree) {
 		return fail(
-			'レビュー中に作業ツリーが変わりました。レビューの間は作業ツリーを変えずに、同じコマンドで再実行してください',
+			t(
+				'レビュー中に作業ツリーが変わりました。レビューの間は作業ツリーを変えずに、同じコマンドで再実行してください',
+				'The working tree changed during the review. Rerun the same command, and do not change the working tree while the review is running',
+			),
 		);
 	}
 
 	const runs = reviewerIds.map((id) => {
 		const run =
 			reused.get(id) ?? attempts.find((attempt) => attempt.id === id && attempt.ok)?.run;
-		if (run === undefined) throw new Error(`${id} の結果がありません`);
+		if (run === undefined) throw new Error(t(`${id} の結果がありません`, `No result for ${id}`));
 		return run;
 	});
 	const result = mergeReviewerRuns(runs, {
@@ -637,9 +716,12 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		workDir,
 	);
 	const elapsed = runs
-		.map((run) => `${REVIEWER_LABELS[run.reviewer]} ${run.elapsedSeconds} 秒`)
+		.map((run) => t(
+			`${REVIEWER_LABELS[run.reviewer]} ${run.elapsedSeconds} 秒`,
+			`${REVIEWER_LABELS[run.reviewer]} ${run.elapsedSeconds} s`,
+		))
 		.join(' / ');
-	console.log(`レビューが終わりました（所要 ${elapsed}）`);
+	console.log(t(`レビューが終わりました（所要 ${elapsed}）`, `The review is done (took ${elapsed})`));
 	console.log('');
 	console.log(renderReviewResult(result));
 	console.log('');

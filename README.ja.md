@@ -4,7 +4,7 @@
 
 Claude Code が実装し、Codex CLI と agy（Antigravity CLI。Gemini など）のどちらか、または両方がレビューし、Claude Code が所見を精査して直す、という往復を、対応すべき指摘が無くなるまで自動で続ける Claude Code プラグイン。最後にコミットメッセージを書き、確認を取ってコミットする（設定で自動コミットにもできる）。Stop フックで、ループの途中で Claude がターンを終えないようにする。
 
-このリポジトリ自体が Claude Code のマーケットプレイスになっている（[openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) と同じ形）。スキルの文面と script の出力は日本語。レビューの所見・依頼書・依頼者への報告は、設定の `language` で英語に切り替えられる。
+このリポジトリ自体が Claude Code のマーケットプレイスになっている（[openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) と同じ形）。既定の言語は日本語で、レビューの所見・依頼書・依頼者への報告・script の出力は、設定の `language` で英語に切り替えられる。スキルの本文とレビュアーへの依頼文の雛形は日本語で書いてある。
 
 ## 含まれるもの
 
@@ -109,7 +109,7 @@ script はプラグインのキャッシュ（`~/.claude/plugins/cache/review-lo
 | `agy.readPaths` | `[]` | agy のサンドボックスの中のコマンドに読み取り専用で見せる場所（mise などで入れたツールチェーン）。絶対パスか `~/` で始まるパス（`~` は各自のホームになるので、チームで共有できる）。[テストを流させる](#agy-にテストを流させる)を参照 |
 | `agy.linkPaths` | `[]` | agy のレビュー用のコピーの中に、元のリポジトリの同じ場所から複製する場所（`node_modules` など .gitignore で無視された依存）。リポジトリルートからの相対パス。複製はコピーの中で書けて、元には届かない（名前はリンクで置いていた 0.6.0 までのまま） |
 | `agy.allowRules` | `[]` | agy へレビューの回だけ渡す MCP の許可ルール。`mcp(サーバー/ツール)` か `mcp(サーバー/*)` の形（`mcp(*)` と、`command(...)` など mcp 以外のルールはエラーになる）。利用者の agy の設定は変えない。[MCP のツールを使わせる](#agy-に-mcp-のツールを使わせる)を参照 |
-| `language` | `"ja"` | 依頼書・所見・対応表の note・依頼者への報告を書く言語。`"ja"`（日本語）か `"en"`（英語）。script の出力（doctor の診断など）と範囲外の記録先の雛形は日本語のまま。コミットメッセージの言語はリポジトリの慣例に従う。0.6.1 以前はこの項目を設定エラーにするので、チームで共有するなら全員が更新してから書く |
+| `language` | `"ja"` | 依頼書・所見・対応表の note・依頼者への報告と、script の出力（doctor の診断など）の言語。`"ja"`（日本語）か `"en"`（英語）。範囲外の記録先の雛形も、作られるときの言語になる。コミットメッセージの言語はリポジトリの慣例に従う。0.6.1 以前はこの項目を設定エラーにするので、チームで共有するなら全員が更新してから書く |
 | `maxRounds` | `5` | レビューを出す回数の上限。達したら止めて判断を仰ぐ |
 | `autoCommit` | `false` | `true` なら確認を挟まずにコミットする |
 | `timeoutMinutes` | `30` | 1 回のレビューの打ち切り時間（レビュアーごと） |
@@ -130,7 +130,7 @@ script はプラグインのキャッシュ（`~/.claude/plugins/cache/review-lo
 /review-loop:doctor
 ```
 
-Bun のバージョン・有効なレビュアーの CLI とログイン（agy は利用枠の残りも）・git（HEAD があるか）・設定ファイル・権限の allow・lint とテストのコマンド・残った Run を確かめ、`[OK]` / `[注意]` / `[NG]` で一覧にする（レビュアーにレビューは出さない）。`--run-commands` を付けると `lintCommand`・`testCommand` を実際に実行して確かめる。script を直接 `bun <dist の場所>/doctor.mjs` で実行してもよく、NG があれば終了コード 1。
+Bun のバージョン・有効なレビュアーの CLI とログイン（agy は利用枠の残りも）・git（HEAD があるか）・設定ファイル・権限の allow・lint とテストのコマンド・残った Run を確かめ、`[OK]` / `[注意]` / `[NG]` で一覧にする（`--language en` を付けるか、設定の `language` が `"en"` なら英語で出す）（レビュアーにレビューは出さない）。`--run-commands` を付けると `lintCommand`・`testCommand` を実際に実行して確かめる。script を直接 `bun <dist の場所>/doctor.mjs` で実行してもよく、NG があれば終了コード 1。
 
 Stop フックが効くか、ループの途中で権限の確認が出ないかは、Claude Code の中で回さないと確かめられない。NG が無ければ、doctor スキルが使い捨てのリポジトリでの試運転（`--effort low --max-rounds 2`）を案内する。
 

@@ -38,6 +38,7 @@ import { createReviewCopy, type ReviewCopy } from '../review-copy';
 import { ReviewerOutputSchema } from '../review-result';
 import { errorMessage, formatIssues } from '../util';
 import type { Reviewer, ReviewerAttempt } from './types';
+import { t } from '../i18n';
 
 export type AgyArgsInput = {
 	model: string | null;
@@ -184,16 +185,25 @@ const describeMcpDenial = (
 		(target) => !allowRules.some((rule) => mcpRulesOverlap(rule, target)),
 	);
 	if (targets.length > 0 && missing.length === 0) {
-		return `agy が MCP のツール（${targets.join('、')}）を呼ぼうとして拒否され、レビューが途中で打ち切られました。許可ルール（${allowRules.join(', ')}）は渡しています。利用者の agy の設定（~/.gemini/antigravity-cli/settings.json の permissions の ask や、toolPermission の strict）が許可より優先されていないか確かめ、依頼者に報告してください`;
+		return t(
+			`agy が MCP のツール（${targets.join('、')}）を呼ぼうとして拒否され、レビューが途中で打ち切られました。許可ルール（${allowRules.join(', ')}）は渡しています。利用者の agy の設定（~/.gemini/antigravity-cli/settings.json の permissions の ask や、toolPermission の strict）が許可より優先されていないか確かめ、依頼者に報告してください`,
+			`agy was denied when it tried to call MCP tools (${targets.join(', ')}), and the review was cut off. The permission rules (${allowRules.join(', ')}) were passed. Check whether the user's own agy settings (permissions.ask or a strict toolPermission in ~/.gemini/antigravity-cli/settings.json) take precedence over them, and report to the user`,
+		);
 	}
 	const [what, rule] =
 		missing.length === 0
 			? [
-					'MCP のツール',
-					"'mcp(<サーバー>/<ツール>)'（対象はログの「permission check failed for mcp」の行で確かめる）",
+					t('MCP のツール', 'MCP tool'),
+					t(
+						"'mcp(<サーバー>/<ツール>)'（対象はログの「permission check failed for mcp」の行で確かめる）",
+						"'mcp(<server>/<tool>)' (find the target in the \"permission check failed for mcp\" line of the log)",
+					),
 				]
-			: [`MCP のツール（${missing.join('、')}）`, `'${missing.join(',')}'`];
-	return `agy が、許可していない ${what}を呼ぼうとして、レビューが途中で打ち切られました。許可しない限り、再実行しても同じ所で止まります。依頼者に報告し、許可するかを決めてもらってください。許可するときは、request-review に --agy-allow-rule ${rule} を付けて再実行します（この Run の残りのラウンドにも効く。次の Run からも使うなら ${PROJECT_CONFIG_PATH} の agy.allowRules に足す）。許可せずに、このラウンドを残りのレビュアーだけで進めるなら --skip-reviewer agy を使います`;
+			: [t(`MCP のツール（${missing.join('、')}）`, `MCP tool (${missing.join(', ')})`), `'${missing.join(',')}'`];
+	return t(
+		`agy が、許可していない ${what}を呼ぼうとして、レビューが途中で打ち切られました。許可しない限り、再実行しても同じ所で止まります。依頼者に報告し、許可するかを決めてもらってください。許可するときは、request-review に --agy-allow-rule ${rule} を付けて再実行します（この Run の残りのラウンドにも効く。次の Run からも使うなら ${PROJECT_CONFIG_PATH} の agy.allowRules に足す）。許可せずに、このラウンドを残りのレビュアーだけで進めるなら --skip-reviewer agy を使います`,
+		`agy tried to call an ${what} that is not permitted, and the review was cut off. Unless it is permitted, a rerun will stop at the same place. Report this to the user and let them decide whether to permit it. To permit it, rerun request-review with --agy-allow-rule ${rule} (this also applies to the remaining rounds of this Run; to use it in future Runs, add it to agy.allowRules in ${PROJECT_CONFIG_PATH}). To continue this round with only the other reviewers instead, use --skip-reviewer agy`,
+	);
 };
 
 /** 実行結果から、レビューの成否を決める。allowRules は、その回に渡した MCP の許可ルール（拒否されたときの案内に使う） */
@@ -205,29 +215,41 @@ export const judgeAgyRun = (
 	const { result, commands, deniedRules } = parseAgyStream(run.stdout);
 	const deniedActions = result?.denied_actions ?? [];
 	const denied = deniedActions.map(
-		(item) => item.display_name ?? item.action ?? '不明',
+		(item) => item.display_name ?? item.action ?? t('不明', 'unknown'),
 	);
 	const notes = [
-		`実行したコマンド: ${commands.length === 0 ? 'なし' : commands.join(' / ')}`,
-		...(denied.length === 0 ? [] : [`拒否された操作: ${denied.join('、')}`]),
-		...(deniedRules.length === 0 ? [] : [`拒否された対象: ${deniedRules.join('、')}`]),
+		t(
+			`実行したコマンド: ${commands.length === 0 ? 'なし' : commands.join(' / ')}`,
+			`Commands run: ${commands.length === 0 ? 'none' : commands.join(' / ')}`,
+		),
+		...(denied.length === 0 ? [] : [t(`拒否された操作: ${denied.join('、')}`, `Denied actions: ${denied.join(', ')}`)]),
+		...(deniedRules.length === 0 ? [] : [t(
+			`拒否された対象: ${deniedRules.join('、')}`,
+			`Denied targets: ${deniedRules.join(', ')}`,
+		)]),
 	];
 	const failed = (message: string) => ({
 		notes,
 		outcome: { ok: false as const, message },
 	});
 	if (run.timedOut || run.exitCode === PRINT_TIMEOUT_EXIT_CODE) {
-		return failed(`agy のレビューを ${timeoutMinutes} 分で打ち切りました`);
+		return failed(t(
+			`agy のレビューを ${timeoutMinutes} 分で打ち切りました`,
+			`The agy review timed out after ${timeoutMinutes} min`,
+		));
 	}
 	if (run.exitCode !== 0) {
-		return failed(`agy が失敗しました（exit ${run.exitCode}）`);
+		return failed(t(`agy が失敗しました（exit ${run.exitCode}）`, `agy failed (exit ${run.exitCode})`));
 	}
 	if (result === null) {
-		return failed('agy の出力に結果（result イベント）がありません');
+		return failed(t('agy の出力に結果（result イベント）がありません', "agy's output has no result (result event)"));
 	}
 	if (result.status !== 'SUCCESS' || result.finished_reason !== undefined) {
 		return failed(
-			`agy が最後まで終わりませんでした（status ${result.status}${result.finished_reason === undefined ? '' : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ''}）`,
+			t(
+				`agy が最後まで終わりませんでした（status ${result.status}${result.finished_reason === undefined ? '' : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ''}）`,
+				`agy did not finish (status ${result.status}${result.finished_reason === undefined ? '' : ` / ${result.finished_reason}`}${result.error ? `: ${result.error}` : ''})`,
+			),
 		);
 	}
 	if (deniedActions.some((item) => item.action === 'mcp')) {
@@ -240,18 +262,27 @@ export const judgeAgyRun = (
 	}
 	if (denied.length > 0) {
 		return failed(
-			`agy が許可されていない操作（${denied.join('、')}）を試み、レビューが途中で終わったおそれがあります。同じコマンドで再実行するか、依頼者に報告してください`,
+			t(
+				`agy が許可されていない操作（${denied.join('、')}）を試み、レビューが途中で終わったおそれがあります。同じコマンドで再実行するか、依頼者に報告してください`,
+				`agy attempted actions that are not permitted (${denied.join(', ')}), so the review may have ended early. Rerun the same command, or report to the user`,
+			),
 		);
 	}
 	if (result.structured_output === undefined) {
 		return failed(
-			'agy の応答に構造化された最終応答（structured_output）がありません',
+			t(
+				'agy の応答に構造化された最終応答（structured_output）がありません',
+				"agy's response has no structured final response (structured_output)",
+			),
 		);
 	}
 	const parsed = v.safeParse(ReviewerOutputSchema, result.structured_output);
 	if (!parsed.success) {
 		return failed(
-			`agy の最終応答の形式が不正です: ${formatIssues(parsed.issues)}`,
+			t(
+				`agy の最終応答の形式が不正です: ${formatIssues(parsed.issues)}`,
+				`agy's final response is invalid: ${formatIssues(parsed.issues)}`,
+			),
 		);
 	}
 	return { notes, outcome: { ok: true, output: parsed.output } };
@@ -300,7 +331,10 @@ export const copyInto = async (
 			(error: unknown) => ({ exitCode: null, stderr: errorMessage(error) }),
 		);
 		if (result.exitCode === 0) return [];
-		failures.push(`${command} ${args.slice(0, -2).join(' ')}: ${result.stderr.trim() || `終了コード ${result.exitCode}`}`);
+		failures.push(`${command} ${args.slice(0, -2).join(' ')}: ${result.stderr.trim() || t(
+			`終了コード ${result.exitCode}`,
+			`exit code ${result.exitCode}`,
+		)}`);
 		await rm(target, { recursive: true, force: true });
 	}
 	await cp(source, target, {
@@ -310,7 +344,10 @@ export const copyInto = async (
 		force: false,
 		mode: constants.COPYFILE_FICLONE,
 	});
-	return failures.map((failure) => `複製のコマンドが使えず、fs.cp でコピーしました（${failure}）`);
+	return failures.map((failure) => t(
+		`複製のコマンドが使えず、fs.cp でコピーしました（${failure}）`,
+		`The clone command did not work, so the files were copied with fs.cp (${failure})`,
+	));
 };
 
 /**
@@ -368,7 +405,10 @@ export const prepareSandboxAccess = async (input: {
 		const path = expandHome(raw, input.home);
 		const real = await realpathOrNull(path);
 		if (real === null) {
-			notes.push(`agy.readPaths の ${raw} が無いので、許可していません`);
+			notes.push(t(
+				`agy.readPaths の ${raw} が無いので、許可していません`,
+				`${raw} in agy.readPaths does not exist, so it was not permitted`,
+			));
 			continue;
 		}
 		allow(path, real);
@@ -377,17 +417,26 @@ export const prepareSandboxAccess = async (input: {
 		const source = join(input.repoRoot, path);
 		const real = await realpathOrNull(source);
 		if (real === null) {
-			notes.push(`agy.linkPaths の ${path} がリポジトリに無いので、複製していません`);
+			notes.push(t(
+				`agy.linkPaths の ${path} がリポジトリに無いので、複製していません`,
+				`${path} in agy.linkPaths is not in the repository, so it was not duplicated`,
+			));
 			continue;
 		}
 		const target = join(input.copyDir, path);
 		if (await exists(target)) {
 			notes.push(
-				`agy.linkPaths の ${path} はレビュー対象のスナップショットにあるので、複製していません`,
+				t(
+					`agy.linkPaths の ${path} はレビュー対象のスナップショットにあるので、複製していません`,
+					`${path} in agy.linkPaths is in the snapshot under review, so it was not duplicated`,
+				),
 			);
 			continue;
 		}
-		for (const failure of await copyInto(real, target)) notes.push(`agy.linkPaths の ${path}: ${failure}`);
+		for (const failure of await copyInto(real, target)) notes.push(t(
+			`agy.linkPaths の ${path}: ${failure}`,
+			`${path} in agy.linkPaths: ${failure}`,
+		));
 		// 中の絶対パスのリンク（.venv/bin の python など）が元の場所を指していても読めるよう、元の実体も許可する
 		allow(real);
 	}
@@ -475,7 +524,7 @@ export const agyReviewer: Reviewer = {
 			);
 		} catch (error) {
 			return notStarted(
-				`レビュー用のコピーを作れません: ${errorMessage(error)}`,
+				t(`レビュー用のコピーを作れません: ${errorMessage(error)}`, `Cannot create the review copy: ${errorMessage(error)}`),
 			);
 		}
 		try {
@@ -498,17 +547,26 @@ export const agyReviewer: Reviewer = {
 				if (settings !== null) await writeJson(settingsPath, settings);
 			} catch (error) {
 				return notStarted(
-					`agy のサンドボックスに見せる場所を用意できません: ${errorMessage(error)}`,
+					t(
+						`agy のサンドボックスに見せる場所を用意できません: ${errorMessage(error)}`,
+						`Cannot prepare the locations exposed to agy's sandbox: ${errorMessage(error)}`,
+					),
 				);
 			}
 			const args = argsFor(settings !== null);
 			const accessNotes = [
 				...(access.rules.length === 0
 					? []
-					: [`サンドボックスに読み取り専用で見せる場所: ${access.rules.join(' ')}`]),
+					: [t(
+						`サンドボックスに読み取り専用で見せる場所: ${access.rules.join(' ')}`,
+						`Locations exposed read-only to the sandbox: ${access.rules.join(' ')}`,
+					)]),
 				...(allowRules.length === 0
 					? []
-					: [`MCP の許可ルール（agy.allowRules）: ${allowRules.join(' ')}`]),
+					: [t(
+						`MCP の許可ルール（agy.allowRules）: ${allowRules.join(' ')}`,
+						`MCP permission rules (agy.allowRules): ${allowRules.join(' ')}`,
+					)]),
 				...access.notes,
 			];
 			let run: ProcessResult;
@@ -521,7 +579,7 @@ export const agyReviewer: Reviewer = {
 				});
 			} catch (error) {
 				return notStarted(
-					`agy を起動できません: ${errorMessage(error)}`,
+					t(`agy を起動できません: ${errorMessage(error)}`, `Cannot start agy: ${errorMessage(error)}`),
 					accessNotes,
 				);
 			}

@@ -7,7 +7,7 @@ A Claude Code plugin that automates the review cycle: Claude Code implements a c
 This repository is itself a Claude Code marketplace (the same layout as [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc)).
 
 > [!NOTE]
-> Set [`language`](#4-configuration-file-optional) to `"en"` to get review findings, review requests and Claude's reports in English (the default is Japanese). The skills, the prompt template sent to the reviewers and the scripts' own output (such as the doctor results) are in Japanese regardless of this setting. Strings the plugin prints or expects are quoted here in Japanese with an English gloss.
+> The default language is Japanese. Set [`language`](#4-configuration-file-optional) to `"en"` to get review findings, review requests, Claude's reports and script output in English. The bodies of the skills and the prompt template sent to the reviewers are written in Japanese.
 
 ## What's included
 
@@ -112,7 +112,7 @@ The plugin itself lives in the cache and cannot be edited, so per-project values
 | `agy.readPaths` | `[]` | Locations exposed read-only to commands inside agy's sandbox (toolchains installed with mise and the like). Absolute paths or paths starting with `~/` (`~` expands to each person's home, so the setting can be shared in a team). See [Letting agy run tests](#agy-run-tests) |
 | `agy.linkPaths` | `[]` | Locations to duplicate from the original repository to the same place in agy's review copy (dependencies ignored by .gitignore, such as `node_modules`). Paths relative to the repository root. The duplicates are writable inside the copy and writes never reach the originals (the name dates from versions up to 0.6.0, which used links) |
 | `agy.allowRules` | `[]` | MCP permission rules passed to agy for the review run only. Written as `mcp(server/tool)` or `mcp(server/*)` (`mcp(*)` and non-MCP rules such as `command(...)` are errors). Your own agy settings are not changed. See [Letting agy use MCP tools](#agy-mcp-tools) |
-| `language` | `"ja"` | Language for review requests, findings, disposition notes and reports to you. `"ja"` (Japanese) or `"en"` (English). Script output (such as the doctor results) and the template for the out-of-scope file stay in Japanese. Commit messages follow the repository's own conventions. Versions 0.6.1 and earlier treat this key as a configuration error, so if your team shares the file, have everyone update before adding it |
+| `language` | `"ja"` | Language for review requests, findings, disposition notes, reports to you and script output (such as the doctor results). `"ja"` (Japanese) or `"en"` (English). The out-of-scope file is also created from a template in this language. Commit messages follow the repository's own conventions. Versions 0.6.1 and earlier treat this key as a configuration error, so if your team shares the file, have everyone update before adding it |
 | `maxRounds` | `5` | Maximum number of review rounds. When reached, the loop stops and asks you to decide |
 | `autoCommit` | `false` | If `true`, commits without asking for confirmation |
 | `timeoutMinutes` | `30` | Time limit for one review (per reviewer) |
@@ -125,15 +125,15 @@ Top-level `model` / `reasoningEffort` are the notation from when Codex was the o
 
 `reviewers`, the Codex model and effort (`--model` / `--effort`), the agy model and effort (`--agy-model` / `--agy-effort`), `language`, `maxRounds`, `autoCommit` and `timeoutMinutes` can be overridden per Run by putting options such as `--reviewers codex,agy` in the request. The configuration is read when a Run starts and saved in its state file, so editing the configuration file does not affect a Run in progress (for a Run that stopped because agy was denied an MCP tool, you can add rules with `--agy-allow-rule` on `request-review`; see [Letting agy use MCP tools](#agy-mcp-tools)).
 
-The out-of-scope file is a Markdown table with one item per line: each row starts with `| OOS-<number> |` and has `review-loop <Run ID> <finding ID>` in its 「発見元」 ("found by") column (the template contains the rules for filling it in). An existing file can be used as is if it has rows in this format.
+The out-of-scope file is a Markdown table with one item per line: each row starts with `| OOS-<number> |` and has `review-loop <Run ID> <finding ID>` in its "Source" column (「発見元」 in the Japanese template) (the template contains the rules for filling it in). An existing file can be used as is if it has rows in this format.
 
 ### 5. Diagnosis and trial run
 
 ```text
-/review-loop:doctor
+/review-loop:doctor --language en
 ```
 
-Checks the Bun version, the CLIs and logins of the enabled reviewers (and the remaining quota for agy), git (whether HEAD exists), the configuration file, the permission allow rules, the lint and test commands, and leftover Runs, then lists the results as `[OK]` / `[注意]` (warning) / `[NG]` (failure). It does not request a review from the reviewers. With `--run-commands`, it actually runs `lintCommand` and `testCommand` to check them. You can also run the script directly with `bun <path to dist>/doctor.mjs`; it exits with code 1 if there is any NG.
+Checks the Bun version, the CLIs and logins of the enabled reviewers (and the remaining quota for agy), git (whether HEAD exists), the configuration file, the permission allow rules, the lint and test commands, and leftover Runs, then lists the results as `[OK]` / `[WARN]` / `[NG]` (failure). The output is in English if `language` is `"en"` or you add `--language en` (in Japanese, `[WARN]` is shown as `[注意]`). It does not request a review from the reviewers. With `--run-commands`, it actually runs `lintCommand` and `testCommand` to check them. You can also run the script directly with `bun <path to dist>/doctor.mjs`; it exits with code 1 if there is any NG.
 
 Whether the Stop hook works, and whether permission prompts appear in the middle of the loop, can only be checked by running the loop inside Claude Code. If there is no NG, the doctor skill guides you through a trial run in a throwaway repository (`--effort low --max-rounds 2`).
 

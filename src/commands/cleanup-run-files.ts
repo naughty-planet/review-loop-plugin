@@ -17,6 +17,7 @@ import {
 	TERMINAL_PHASES,
 } from '../lib/state';
 import { parseFlags, scriptCommand } from '../lib/util';
+import { setLanguage, t } from '../lib/i18n';
 
 export const main = async (args: readonly string[]): Promise<void> => {
 	const usage = `Usage: ${scriptCommand('cleanup-run-files')} --run <run-id>`;
@@ -29,11 +30,15 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const { workDir } = await resolveWorkspace();
 	// 状態ファイルが無い・壊れている Run の残骸は消してよい
 	const state = await readRunState(runId, workDir).catch(() => null);
+	if (state !== null) setLanguage(state.config.language);
 	if (state !== null && !TERMINAL_PHASES.has(state.phase)) {
 		throw new Error(
-			`Run ${runId} は「${PHASE_LABELS[state.phase]}」で進行中のため消せません。先に完了させるか --abort で中止してください`,
+			t(
+				`Run ${runId} は「${PHASE_LABELS[state.phase]}」で進行中のため消せません。先に完了させるか --abort で中止してください`,
+				`Run ${runId} is still in progress (${PHASE_LABELS[state.phase]}) and cannot be deleted. Finish it first, or abort it with --abort`,
+			),
 		);
 	}
 	await rm(join(workDir, runId), { recursive: true, force: true });
-	console.log(`削除しました: ${runFileDisplayPath(runId, '')}`);
+	console.log(t(`削除しました: ${runFileDisplayPath(runId, '')}`, `Deleted: ${runFileDisplayPath(runId, '')}`));
 };

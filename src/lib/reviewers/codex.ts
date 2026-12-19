@@ -10,6 +10,7 @@ import { type ProcessResult, runProcess } from '../process';
 import { ReviewerOutputSchema } from '../review-result';
 import { errorMessage, parseJsonWith } from '../util';
 import type { Reviewer } from './types';
+import { t } from '../i18n';
 
 export type CodexExecArgsInput = {
 	repoRoot: string;
@@ -84,7 +85,7 @@ export const codexReviewer: Reviewer = {
 				notes: [],
 				outcome: {
 					ok: false,
-					message: `codex を起動できません: ${errorMessage(error)}`,
+					message: t(`codex を起動できません: ${errorMessage(error)}`, `Cannot start codex: ${errorMessage(error)}`),
 				},
 			};
 		}
@@ -96,15 +97,18 @@ export const codexReviewer: Reviewer = {
 		});
 		if (run.timedOut) {
 			return failed(
-				`Codex のレビューを ${invocation.timeoutMinutes} 分で打ち切りました`,
+				t(
+					`Codex のレビューを ${invocation.timeoutMinutes} 分で打ち切りました`,
+					`The Codex review timed out after ${invocation.timeoutMinutes} min`,
+				),
 			);
 		}
 		if (run.exitCode !== 0) {
-			return failed(`codex exec が失敗しました（exit ${run.exitCode}）`);
+			return failed(t(`codex exec が失敗しました（exit ${run.exitCode}）`, `codex exec failed (exit ${run.exitCode})`));
 		}
 		const text = await readTextIfExists(outputPath);
 		if (text === null) {
-			return failed('Codex の最終応答ファイルがありません');
+			return failed(t('Codex の最終応答ファイルがありません', "Codex's final response file is missing"));
 		}
 		try {
 			return {
@@ -113,7 +117,7 @@ export const codexReviewer: Reviewer = {
 				notes: [],
 				outcome: {
 					ok: true,
-					output: parseJsonWith(ReviewerOutputSchema, text, 'Codex の最終応答'),
+					output: parseJsonWith(ReviewerOutputSchema, text, t('Codex の最終応答', "Codex's final response")),
 				},
 			};
 		} catch (error) {

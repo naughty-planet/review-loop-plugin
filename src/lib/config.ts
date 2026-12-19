@@ -7,6 +7,7 @@
 import { join } from 'node:path';
 import * as v from 'valibot';
 import { readTextIfExists } from './fs';
+import { DEFAULT_LANGUAGE, LANGUAGES, type Language, localizedRecord, t } from './i18n';
 import { errorMessage, formatIssues } from './util';
 
 /** リポジトリルートからの相対パス */
@@ -31,15 +32,11 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type AgyEffort = (typeof AGY_EFFORTS)[number];
 
-/** 依頼書・所見・対応表の note・依頼者への報告を書く言語（script 自身の出力は日本語のまま） */
-export const LANGUAGES = ['ja', 'en'] as const;
-export type Language = (typeof LANGUAGES)[number];
-
 /** 依頼文や出力に書く言語の名前 */
-export const LANGUAGE_LABELS: Record<Language, string> = {
-	ja: '日本語',
-	en: '英語（English）',
-};
+export const LANGUAGE_LABELS = localizedRecord<Language>(
+	{ ja: '日本語', en: '英語（English）' },
+	{ ja: 'Japanese', en: 'English' },
+);
 
 /** conventionFiles が null のとき、リポジトリにあれば規約として読ませるファイル */
 export const DEFAULT_CONVENTION_FILES = [
@@ -57,7 +54,7 @@ const RepoRelativePathSchema = v.pipe(
 			!path.startsWith('/') &&
 			!/^[A-Za-z]:[\\/]/.test(path) &&
 			!path.split(/[\\/]/).includes('..'),
-		'リポジトリルートからの相対パスで、.. を含まない形にしてください',
+		() => t('リポジトリルートからの相対パスで、.. を含まない形にしてください', 'must be a path relative to the repository root, without ..'),
 	),
 );
 
@@ -68,11 +65,15 @@ const AgyReadPathSchema = v.pipe(
 	v.string(),
 	v.check(
 		(path) => path === '~' || path.startsWith('~/') || path.startsWith('/'),
-		'絶対パスか ~/ で始まるパスにしてください',
+		() => t('絶対パスか ~/ で始まるパスにしてください', 'must be an absolute path or start with ~/'),
 	),
 	v.check(
 		(path) => !/[*()]/.test(path),
-		'* と括弧は使えません（agy の許可ルールに 1 つの場所として渡します）',
+		() =>
+			t(
+				'* と括弧は使えません（agy の許可ルールに 1 つの場所として渡します）',
+				'* and parentheses are not allowed (the path is passed to an agy permission rule as a single location)',
+			),
 	),
 );
 
@@ -81,7 +82,7 @@ const AgyLinkPathSchema = v.pipe(
 	RepoRelativePathSchema,
 	v.check(
 		(path) => path.split(/[\\/]/)[0] !== '.git',
-		'.git の中は指定できません',
+		() => t('.git の中は指定できません', 'paths inside .git are not allowed'),
 	),
 );
 
@@ -99,7 +100,11 @@ export const AgyAllowRuleSchema = v.pipe(
 	v.string(),
 	v.regex(
 		AGY_ALLOW_RULE_PATTERN,
-		'mcp(サーバー/ツール) か mcp(サーバー/*) の形にしてください（mcp(*) と、command・read_url など mcp 以外の操作は指定できません）',
+		() =>
+			t(
+				'mcp(サーバー/ツール) か mcp(サーバー/*) の形にしてください（mcp(*) と、command・read_url など mcp 以外の操作は指定できません）',
+				'must be mcp(server/tool) or mcp(server/*) (mcp(*) and non-MCP actions such as command and read_url are not allowed)',
+			),
 	),
 );
 
@@ -137,10 +142,10 @@ export type AgyConfig = v.InferOutput<typeof AgyConfigSchema>;
 
 const ReviewersSchema = v.pipe(
 	v.array(v.picklist(REVIEWER_IDS)),
-	v.minLength(1, 'レビュアーを 1 つ以上指定してください'),
+	v.minLength(1, () => t('レビュアーを 1 つ以上指定してください', 'specify at least one reviewer')),
 	v.check(
 		(ids) => new Set(ids).size === ids.length,
-		'同じレビュアーが重複しています',
+		() => t('同じレビュアーが重複しています', 'the same reviewer is listed more than once'),
 	),
 );
 
@@ -149,7 +154,7 @@ export const ReviewLoopConfigSchema = v.object({
 	reviewers: ReviewersSchema,
 	codex: CodexConfigSchema,
 	agy: AgyConfigSchema,
-	/** 依頼書・所見・対応表の note・依頼者への報告を書く言語 */
+	/** 依頼書・所見・対応表の note・依頼者への報告と、script の出力の言語 */
 	language: v.picklist(LANGUAGES),
 	/** レビューを出す回数の上限。達したら止めて依頼者の判断を仰ぐ */
 	maxRounds: v.pipe(v.number(), v.integer(), v.minValue(1)),
@@ -174,7 +179,7 @@ export const DEFAULT_CONFIG: ReviewLoopConfig = {
 	reviewers: ['codex'],
 	codex: { model: null, reasoningEffort: null },
 	agy: { model: null, effort: null, readPaths: [], linkPaths: [], allowRules: [] },
-	language: 'ja',
+	language: DEFAULT_LANGUAGE,
 	maxRounds: 5,
 	autoCommit: false,
 	timeoutMinutes: 30,
@@ -223,7 +228,10 @@ export const applyConfigOverrides = (
 	// valibot の object は配列も受け付けるので、JSON のオブジェクトであることは別に確かめる
 	if (!parsedFile.success || Array.isArray(fileConfig)) {
 		throw new Error(
-			`${PROJECT_CONFIG_PATH} の形式が不正です: ${parsedFile.success ? 'JSON のオブジェクトにしてください' : formatIssues(parsedFile.issues)}`,
+			t(
+				`${PROJECT_CONFIG_PATH} の形式が不正です: ${parsedFile.success ? 'JSON のオブジェクトにしてください' : formatIssues(parsedFile.issues)}`,
+				`${PROJECT_CONFIG_PATH} is invalid: ${parsedFile.success ? 'it must be a JSON object' : formatIssues(parsedFile.issues)}`,
+			),
 		);
 	}
 	const {
@@ -239,7 +247,10 @@ export const applyConfigOverrides = (
 		(reasoningEffort !== undefined && fileCodex?.reasoningEffort !== undefined)
 	) {
 		throw new Error(
-			`${PROJECT_CONFIG_PATH} の形式が不正です: トップレベルの model / reasoningEffort は codex.model / codex.reasoningEffort の古い書き方です。どちらか一方にしてください`,
+			t(
+				`${PROJECT_CONFIG_PATH} の形式が不正です: トップレベルの model / reasoningEffort は codex.model / codex.reasoningEffort の古い書き方です。どちらか一方にしてください`,
+				`${PROJECT_CONFIG_PATH} is invalid: top-level model / reasoningEffort are the old notation for codex.model / codex.reasoningEffort. Use only one of them`,
+			),
 		);
 	}
 	const { codex: overrideCodex, agy: overrideAgy, ...rest } = overrides;
@@ -261,7 +272,10 @@ export const applyConfigOverrides = (
 	});
 	if (!result.success) {
 		throw new Error(
-			`review-loop の設定が不正です: ${formatIssues(result.issues)}`,
+			t(
+				`review-loop の設定が不正です: ${formatIssues(result.issues)}`,
+				`The review-loop configuration is invalid: ${formatIssues(result.issues)}`,
+			),
 		);
 	}
 	return result.output;
@@ -304,7 +318,10 @@ export const loadConfig = async (
 			data = JSON.parse(text);
 		} catch (error) {
 			throw new Error(
-				`${PROJECT_CONFIG_PATH} を JSON として読めません: ${errorMessage(error)}`,
+				t(
+					`${PROJECT_CONFIG_PATH} を JSON として読めません: ${errorMessage(error)}`,
+					`Cannot read ${PROJECT_CONFIG_PATH} as JSON: ${errorMessage(error)}`,
+				),
 			);
 		}
 	}
@@ -345,23 +362,44 @@ export const describeReviewerConfig = (
 	id: ReviewerId,
 ): string => {
 	const { model, effort } = reviewerSettings(config, id);
-	return `${REVIEWER_LABELS[id]}（モデル ${model ?? '既定'} / effort ${effort ?? '既定'}）`;
+	return t(
+		`${REVIEWER_LABELS[id]}（モデル ${model ?? '既定'} / effort ${effort ?? '既定'}）`,
+		`${REVIEWER_LABELS[id]} (model ${model ?? 'default'} / effort ${effort ?? 'default'})`,
+	);
 };
 
 /** 依頼者・LLM に見せる設定の要約 */
 export const describeConfig = (config: ReviewLoopConfig): string[] => [
-	`- レビュアー: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join('、')}`,
+	t(
+		`- レビュアー: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join('、')}`,
+		`- Reviewers: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join(', ')}`,
+	),
 	...(config.reviewers.includes('agy') &&
 	(config.agy.readPaths.length > 0 || config.agy.linkPaths.length > 0)
 		? [
-				`- agy のサンドボックスに見せる場所: 読み取り ${config.agy.readPaths.join(', ') || 'なし'} / 複製 ${config.agy.linkPaths.join(', ') || 'なし'}`,
+				t(
+					`- agy のサンドボックスに見せる場所: 読み取り ${config.agy.readPaths.join(', ') || 'なし'} / 複製 ${config.agy.linkPaths.join(', ') || 'なし'}`,
+					`- Locations exposed to agy's sandbox: read ${config.agy.readPaths.join(', ') || 'none'} / duplicate ${config.agy.linkPaths.join(', ') || 'none'}`,
+				),
 			]
 		: []),
 	...(config.reviewers.includes('agy') && config.agy.allowRules.length > 0
-		? [`- agy に渡す許可ルール: ${config.agy.allowRules.join(', ')}`]
+		? [t(
+			`- agy に渡す許可ルール: ${config.agy.allowRules.join(', ')}`,
+			`- Permission rules passed to agy: ${config.agy.allowRules.join(', ')}`,
+		)]
 		: []),
-	`- 設定: 最大 ${config.maxRounds} ラウンド / autoCommit ${config.autoCommit} / 打ち切り ${config.timeoutMinutes} 分`,
-	`- 言語: ${LANGUAGE_LABELS[config.language]}（依頼書・所見・対応表の note・依頼者への報告）`,
-	`- lint: ${config.lintCommand ?? '未設定（規約ファイルに従う）'} / テスト: ${config.testCommand ?? '未設定（規約ファイルに従う）'}`,
-	`- 範囲外の記録先: ${config.outOfScopeFile}`,
+	t(
+		`- 設定: 最大 ${config.maxRounds} ラウンド / autoCommit ${config.autoCommit} / 打ち切り ${config.timeoutMinutes} 分`,
+		`- Settings: up to ${config.maxRounds} rounds / autoCommit ${config.autoCommit} / timeout ${config.timeoutMinutes} min`,
+	),
+	t(
+		`- 言語: ${LANGUAGE_LABELS[config.language]}（依頼書・所見・対応表の note・依頼者への報告）`,
+		`- Language: ${LANGUAGE_LABELS[config.language]} (review request, findings, disposition notes, reports to the user)`,
+	),
+	t(
+		`- lint: ${config.lintCommand ?? '未設定（規約ファイルに従う）'} / テスト: ${config.testCommand ?? '未設定（規約ファイルに従う）'}`,
+		`- lint: ${config.lintCommand ?? 'not set (follow the convention files)'} / tests: ${config.testCommand ?? 'not set (follow the convention files)'}`,
+	),
+	t(`- 範囲外の記録先: ${config.outOfScopeFile}`, `- Out-of-scope file: ${config.outOfScopeFile}`),
 ];

@@ -5,7 +5,7 @@ import {
 	type DispositionsFile,
 	decideNextPhase,
 	hasOutOfScopeRecord,
-	OUT_OF_SCOPE_TEMPLATE,
+	outOfScopeTemplate,
 	validateDispositions,
 } from './dispositions';
 import type { ReviewFinding } from './review-result';
@@ -154,12 +154,12 @@ describe('decideNextPhase', () => {
 	});
 });
 
-describe('OUT_OF_SCOPE_TEMPLATE', () => {
+describe('outOfScopeTemplate', () => {
 	test('雛形の例文と見出し行は、どの所見の記録ともみなされない', () => {
-		expect(hasOutOfScopeRecord(OUT_OF_SCOPE_TEMPLATE, RUN_ID, 'R1-1')).toBe(
+		expect(hasOutOfScopeRecord(outOfScopeTemplate(), RUN_ID, 'R1-1')).toBe(
 			false,
 		);
-		const appended = `${OUT_OF_SCOPE_TEMPLATE}| OOS-1 | 2026-10-16 | review-loop ${RUN_ID} R1-1 | src/a.ts:1 | 内容 | 理由 | 未着手 |\n`;
+		const appended = `${outOfScopeTemplate()}| OOS-1 | 2026-10-16 | review-loop ${RUN_ID} R1-1 | src/a.ts:1 | 内容 | 理由 | 未着手 |\n`;
 		expect(hasOutOfScopeRecord(appended, RUN_ID, 'R1-1')).toBe(true);
 	});
 });
