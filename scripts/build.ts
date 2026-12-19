@@ -1,6 +1,7 @@
 /**
- * src/bin の各エントリを、valibot と埋め込みの文面ごと 1 ファイルの ESM にまとめ、plugins/review-loop/dist に出す。
- * 利用先のプロジェクトには Bun と Codex CLI だけがあればよい（node_modules は要らない）。
+ * Bundles each entry in src/bin, together with valibot and the embedded texts, into a single ESM file in
+ * plugins/review-loop/dist.
+ * Projects that use the plugin need only Bun and the Codex CLI (no node_modules).
  */
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';

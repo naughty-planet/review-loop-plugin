@@ -1,7 +1,7 @@
 /**
- * 所見への対応表（`.tmp/review-loop/<run>/<round>.dispositions.json`）。LLM が精査の結果を書き、
- * record-dispositions が検証して次の工程を決める。「対応するに値する指摘が無い」= addressed が 0 件、
- * という判定を LLM の文章ではなく対応表の集計で行う。
+ * Dispositions of the findings (`.tmp/review-loop/<run>/<round>.dispositions.json`). The LLM writes the result of
+ * its triage, and record-dispositions validates it and decides the next phase. Whether "no finding is worth acting
+ * on" (= zero addressed) is decided by counting the dispositions, not by the LLM's prose.
  */
 import * as v from 'valibot';
 import type { RunPhase } from './state';
@@ -11,7 +11,7 @@ import { t } from './i18n';
 export const DISPOSITIONS = ['addressed', 'rejected', 'out_of_scope'] as const;
 export type Disposition = (typeof DISPOSITIONS)[number];
 
-/** レビュアーへの依頼文（英語の雛形）に差し込む名前 */
+/** Names inserted into the reviewer prompt (an English template) */
 export const DISPOSITION_LABELS: Record<Disposition, string> = {
 	addressed: 'addressed (fixed)',
 	rejected: 'rejected',
@@ -31,22 +31,28 @@ export const DispositionsFileSchema = v.object({
 });
 export type DispositionsFile = v.InferOutput<typeof DispositionsFileSchema>;
 
-/** 記録ファイルの「発見元」欄に書く値。Run ごとに所見 ID が振り直されるので Run ID と組にする */
+/**
+ * Value written in the Source column of the record file. Finding IDs restart in every Run, so they are paired
+ * with the Run ID
+ */
 export const formatOutOfScopeSource = (
 	runId: string,
 	findingId: string,
 ): string => `review-loop ${runId} ${findingId}`;
 
-/** 一覧の実データ行（`| OOS-<連番> |` で始まる行）。記入の決まりの例文や見出し行は照合しない */
+/**
+ * Actual data rows of the list (lines starting with `| OOS-<number> |`). The examples in the entry rules and the
+ * header row are not matched
+ */
 const OUT_OF_SCOPE_ROW_PATTERN = /^\|\s*OOS-\d+\s*\|/;
 
 const escapeRegExp = (text: string): string =>
 	text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * 記録ファイルに、この Run と所見 ID の組が実データ行として書かれているか。
- * ID の部分一致（R1-2 と R1-20、例文の R1-2、別 Run の R1-2）を記録とみなさないよう、
- * 発見元の文字列の直後が数字でないことまで見る。
+ * Whether the record file has this pair of Run and finding ID in an actual data row.
+ * To avoid counting a partial ID match as a record (R1-2 vs R1-20, R1-2 in the examples, R1-2 of another Run), it
+ * also checks that the source string is not directly followed by a digit.
  */
 export const hasOutOfScopeRecord = (
 	todoText: string,
@@ -66,13 +72,19 @@ export type DispositionValidationInput = {
 	round: number;
 	findings: readonly ReviewFinding[];
 	dispositions: DispositionsFile;
-	/** 範囲外の記録ファイルのパス（リポジトリルートからの相対。案内の文に使う） */
+	/** Path of the out-of-scope record file (relative to the repository root; used in guidance messages) */
 	outOfScopeFile: string;
-	/** 範囲外の記録ファイルの本文。out_of_scope の所見が実データ行に書かれていることを確かめる */
+	/**
+	 * Contents of the out-of-scope record file, used to check that out_of_scope findings are written in actual data
+	 * rows
+	 */
 	outOfScopeTodoText: string;
 };
 
-/** 問題の一覧を返す（空なら合格）。全所見に 1 件ずつ対応が書かれ、却下・範囲外に根拠があることを求める */
+/**
+ * Returns a list of problems (empty means it passes). Requires exactly one disposition for every finding, and
+ * grounds for rejected and out-of-scope ones
+ */
 export const validateDispositions = (
 	input: DispositionValidationInput,
 ): string[] => {
@@ -139,7 +151,10 @@ export type NextPhaseAfterTriage = Extract<
 	'fixing' | 'ready_to_finish' | 'max_rounds'
 >;
 
-/** 所見 0 件の --none を使えるか。所見があるのに --none を付けたら、対応表を書くよう求める（理由を返す） */
+/**
+ * Whether --none, for zero findings, may be used. If --none is given although there are findings, returns a reason
+ * asking for the dispositions to be written
+ */
 export const checkNoneAllowed = (
 	findingCount: number,
 	dispositionsPath: string,
@@ -151,7 +166,10 @@ export const checkNoneAllowed = (
 		)
 		: null;
 
-/** 直すものが無ければ完了へ。あれば次のラウンドへ進むが、上限に達していれば依頼者の判断へ回す */
+/**
+ * Moves to completion when there is nothing to fix. Otherwise moves to the next round, or leaves the decision to
+ * the requester if the limit has been reached
+ */
 export const decideNextPhase = (input: {
 	items: readonly DispositionItem[];
 	round: number;
@@ -163,7 +181,10 @@ export const decideNextPhase = (input: {
 	return input.round >= input.maxRounds ? 'max_rounds' : 'fixing';
 };
 
-/** 範囲外の記録ファイルが無いときに作る雛形。一覧の行は `| OOS-<連番> |` で始め、発見元の欄に Run ID と所見 ID を書く */
+/**
+ * Template used to create the out-of-scope record file when it is absent. Rows of the list start with
+ * `| OOS-<number> |`, and the Source column holds the Run ID and finding ID
+ */
 export const outOfScopeTemplate = (): string =>
 	t(
 		`# 範囲外の問題の記録

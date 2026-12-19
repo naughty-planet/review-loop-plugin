@@ -1,12 +1,16 @@
 /**
- * review-loop の Run 状態と作業用ファイルの置き場所。
+ * State of review-loop Runs and where the working files live.
  *
- * 作業用ファイルは Run ごとに `.tmp/review-loop/<Run ID>/` へ置く（状態 `state.json`、依頼書、プロンプト、結果、対応表、ログ）。
- * `.tmp/review-loop/.gitignore`（中身は `*`）を自動で置くので、プロジェクトの .gitignore に関係なく
- * スナップショットとコミットに入らない。Run ID は `<日付>.<時刻 HHmmss>`（実行環境のタイムゾーン）。
+ * Working files go in `.tmp/review-loop/<Run ID>/` for each Run (the state `state.json`, the request, prompts,
+ * results, dispositions and logs).
+ * `.tmp/review-loop/.gitignore` (containing `*`) is created automatically, so they stay out of snapshots and
+ * commits whatever the project's .gitignore says. The Run ID is `<date>.<time HHmmss>` (in the time zone of the
+ * environment).
  *
- * 工程（phase）を進めるのはこのプラグインの script だけにする。LLM は state.json を直接書かず、各 CLI の出力に従う。
- * Stop フック（stop-guard）は phase と paused を見て、LLM がループの途中でターンを終えないようにする。
+ * Only this plugin's scripts advance the phase. The LLM does not write state.json directly; it follows the output
+ * of each CLI.
+ * The Stop hook (stop-guard) looks at phase and paused to keep the LLM from ending its turn in the middle of the
+ * loop.
  */
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -28,9 +32,12 @@ import { findRepoRoot } from './git';
 import { formatIssues, parseJsonWith, scriptCommand } from './util';
 import { LANGUAGES, type Language, localizedRecord, setLanguage, t } from './i18n';
 
-/** 作業用ファイルの置き場所（リポジトリルートからの相対） */
+/** Where the working files live (relative to the repository root) */
 export const WORK_DIR_RELATIVE = '.tmp/review-loop';
-/** Claude Code が Bash に渡すセッション ID の環境変数。Run をセッションに結び付け、Stop フックが別セッションの Run を縛らないようにする */
+/**
+ * Environment variable with the session ID that Claude Code passes to Bash. Ties a Run to its session so that the
+ * Stop hook does not hold back another session's Run
+ */
 export const CLAUDE_SESSION_ID_ENV = 'CLAUDE_CODE_SESSION_ID';
 export const STATE_FILE_NAME = 'state.json';
 
@@ -72,7 +79,7 @@ export const PHASE_LABELS = localizedRecord<RunPhase>({
 	aborted: 'aborted',
 });
 
-/** LLM がターンを終えてよい工程。依頼者の判断待ちか、Run が終わっている */
+/** Phases in which the LLM may end its turn: waiting for the requester's decision, or the Run is over */
 export const STOPPABLE_PHASES: ReadonlySet<RunPhase> = new Set<RunPhase>([
 	'awaiting_confirmation',
 	'review_failed',
@@ -80,7 +87,7 @@ export const STOPPABLE_PHASES: ReadonlySet<RunPhase> = new Set<RunPhase>([
 	'done',
 	'aborted',
 ]);
-/** Run が終わった工程。新しい Run を始められる */
+/** Phases in which the Run is over. A new Run can be started */
 export const TERMINAL_PHASES: ReadonlySet<RunPhase> = new Set<RunPhase>([
 	'done',
 	'aborted',
@@ -95,8 +102,9 @@ export const ObjectNameSchema = v.pipe(
 );
 
 /**
- * 古い形の状態ファイルを今の形にする。レビュアーが Codex だけだった頃の Run は、pid を `reviewPid` 1 つで持ち、
- * 設定にレビュアーの一覧が無い（プラグインを更新しても、進行中の Run をそのまま続けられるようにする）。
+ * Converts old state files to the current shape. Runs from when Codex was the only reviewer hold a single pid in
+ * `reviewPid` and have no list of reviewers in their settings (so that a Run in progress can continue after the
+ * plugin is updated).
  */
 export const migrateStoredState = (raw: unknown): unknown => {
 	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
@@ -122,16 +130,25 @@ const RunStateObjectSchema = v.object({
 	updatedAt: v.pipe(v.string(), v.isoTimestamp()),
 	baseCommit: ObjectNameSchema,
 	phase: v.picklist(RUN_PHASES),
-	/** 直近にレビューを終えたラウンド番号。0 は未レビュー */
+	/** Number of the last round whose review finished. 0 means not reviewed yet */
 	round: v.pipe(v.number(), v.integer(), v.minValue(0)),
-	/** ラウンド番号 → レビュー依頼時のツリー オブジェクト */
+	/** Round number → tree object at the time the review was requested */
 	snapshots: v.record(v.string(), ObjectNameSchema),
 	config: ReviewLoopConfigSchema,
-	/** 依頼者への質問などで LLM がターンを終えたいときの一時停止。次にどの script が状態を書いても解除される */
+	/**
+	 * Pause for when the LLM wants to end its turn, for example to ask the requester a question. Cleared when any
+	 * script next writes the state
+	 */
 	paused: v.boolean(),
-	/** Run を始めたセッション（CLAUDE_CODE_SESSION_ID）。取れなければ null で、どのセッションの Stop フックも見張る */
+	/**
+	 * Session that started the Run (CLAUDE_CODE_SESSION_ID). null if it was not available, in which case the Stop hook
+	 * of every session watches it
+	 */
 	sessionId: v.nullable(v.string()),
-	/** 実行中のレビュアーの pid（レビュアー → pid）。reviewing のまま残った Run を再実行してよいかの生存確認に使う。レビューが終われば空 */
+	/**
+	 * pids of the running reviewers (reviewer → pid). Used to check whether they are alive before rerunning a Run left
+	 * in reviewing. Empty once the review ends
+	 */
 	reviewPids: v.record(v.picklist(REVIEWER_IDS), PidSchema),
 	commitSha: v.nullable(ObjectNameSchema),
 	lastError: v.nullable(v.string()),
@@ -145,7 +162,7 @@ export const RunStateSchema = v.pipe(
 export type RunState = v.InferOutput<typeof RunStateObjectSchema>;
 export type ReviewPids = Partial<Record<ReviewerId, number>>;
 
-/** 対象のリポジトリと、その作業用ディレクトリ（`<root>/.tmp/review-loop`） */
+/** The target repository and its working directory (`<root>/.tmp/review-loop`) */
 export type Workspace = { root: string; workDir: string };
 
 export const workspaceFor = (root: string): Workspace => ({
@@ -153,7 +170,7 @@ export const workspaceFor = (root: string): Workspace => ({
 	workDir: join(root, WORK_DIR_RELATIVE),
 });
 
-/** Run ID。`timeZone` を省くと実行環境のタイムゾーン */
+/** Run ID. Uses the time zone of the environment when `timeZone` is omitted */
 export const buildRunId = (now: Date, timeZone?: string): string => {
 	const parts = Object.fromEntries(
 		new Intl.DateTimeFormat('en-US', {
@@ -179,11 +196,11 @@ export const runFilePath = (
 	runId: string,
 	fileName: string,
 ): string => join(workDir, runId, fileName);
-/** 依頼者・LLM 向けの表示用パス（リポジトリルートからの相対） */
+/** Display path for the requester and the LLM (relative to the repository root) */
 export const runFileDisplayPath = (runId: string, fileName: string): string =>
 	`${WORK_DIR_RELATIVE}/${runId}/${fileName}`;
 
-/** 作業用ディレクトリを作り、中身を git に無視させる `.gitignore` を置く */
+/** Creates the working directory and a `.gitignore` that makes git ignore its contents */
 export const ensureWorkDir = async (workDir: string): Promise<void> => {
 	const ignorePath = join(workDir, '.gitignore');
 	if ((await readTextIfExists(ignorePath)) === null) {
@@ -223,14 +240,17 @@ const writeState = async (
 	return next;
 };
 
-/** 状態を書く script が工程を進めたとみなし、一時停止は解除する。更新時刻は Stop フックの鮮度判定に使う */
+/**
+ * A script that writes the state is taken to have advanced the phase, so the pause is cleared. The update time is
+ * used by the Stop hook to judge freshness
+ */
 export const writeRunState = (
 	state: RunState,
 	workDir: string,
 	now: Date = new Date(),
 ): Promise<RunState> => writeState(state, workDir, now, false);
 
-/** 一時停止だけは工程を進めずに書く（writeRunState は paused を解除するため別に持つ） */
+/** Writes only the pause, without advancing the phase (separate because writeRunState clears paused) */
 export const writePausedRunState = (
 	state: RunState,
 	workDir: string,
@@ -239,7 +259,10 @@ export const writePausedRunState = (
 
 export type RunStateListing = { states: RunState[]; invalid: string[] };
 
-/** 作業用ディレクトリの Run をすべて読む。壊れた状態ファイルは Run ID だけ返し、他の Run の処理を止めない */
+/**
+ * Reads every Run in the working directory. For a broken state file only the Run ID is returned, so that other
+ * Runs can still be processed
+ */
 export const listRunStates = async (
 	workDir: string,
 ): Promise<RunStateListing> => {
@@ -271,7 +294,7 @@ export const listRunStates = async (
 export const findActiveRuns = (states: readonly RunState[]): RunState[] =>
 	states.filter((state) => !TERMINAL_PHASES.has(state.phase));
 
-/** `--run` が無ければ進行中の Run が 1 つだけのときにそれを使う */
+/** Without `--run`, uses the Run in progress if there is exactly one */
 const findRunState = async (
 	runId: string | undefined,
 	workDir: string,
@@ -309,7 +332,7 @@ const findRunState = async (
 	);
 };
 
-/** 対象の Run を決め、以降の出力の言語をその Run の設定に合わせる */
+/** Resolves the target Run and switches the output from then on to the language in that Run's settings */
 export const resolveRunState = async (
 	runId: string | undefined,
 	workDir: string,
@@ -336,7 +359,7 @@ const parsePicklistFlag = <const T extends readonly string[]>(
 	return value;
 };
 
-/** `--effort`（Codex の推論の強さ） */
+/** `--effort` (Codex reasoning effort) */
 export const parseReasoningEffort = (
 	value: string | undefined,
 	flag = '--effort',
@@ -355,7 +378,10 @@ export const parseLanguage = (
 	flag = '--language',
 ): Language | undefined => parsePicklistFlag(LANGUAGES, value, flag);
 
-/** `--agy-allow-rule 'mcp(supabase/execute_sql),mcp(fmp/*)'` の形。設定の agy.allowRules と同じ検証を通す */
+/**
+ * In the form `--agy-allow-rule 'mcp(supabase/execute_sql),mcp(fmp/*)'`. Goes through the same validation as
+ * agy.allowRules in the settings
+ */
 export const parseAgyAllowRules = (
 	value: string | undefined,
 	flag = '--agy-allow-rule',
@@ -378,7 +404,7 @@ export const parseAgyAllowRules = (
 	return rules;
 };
 
-/** `--reviewers codex,agy` の形。重複と空は設定の検証で拒否する */
+/** In the form `--reviewers codex,agy`. Duplicates and empty values are rejected by the settings validation */
 export const parseReviewerList = (
 	value: string | undefined,
 	flag = '--reviewers',
@@ -395,7 +421,7 @@ export const parseReviewerList = (
 		});
 };
 
-/** cwd を含む git リポジトリの作業場所。リポジトリの外なら使い方のエラー */
+/** Workspace of the git repository containing cwd. Outside a repository, this is a usage error */
 export const resolveWorkspace = async (
 	cwd: string = process.cwd(),
 ): Promise<Workspace> => {
@@ -411,6 +437,6 @@ export const resolveWorkspace = async (
 	return workspaceFor(root);
 };
 
-/** 引数で受け取ったパス。相対パスはリポジトリルート基準で解決する */
+/** A path received as an argument. Relative paths are resolved from the repository root */
 export const resolveRepoPath = (root: string, path: string): string =>
 	isAbsolute(path) ? path : join(root, path);

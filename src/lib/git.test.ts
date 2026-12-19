@@ -22,7 +22,7 @@ describe('snapshotWorkingTree', () => {
 	let dir: string;
 	let git: RunGit;
 
-	// テストごとに、a.txt（one）だけをコミットした一時リポジトリから始める
+	// Each test starts from a temporary repository with only a.txt (one) committed
 	beforeEach(async () => {
 		dir = await mkdtemp(join(tmpdir(), 'review-loop-git-'));
 		git = createGitRunner(dir, TEST_GIT_ENV);
@@ -36,13 +36,13 @@ describe('snapshotWorkingTree', () => {
 		await rm(dir, { recursive: true, force: true });
 	});
 
-	test('変更が無ければ HEAD のツリーと同じで、差分も無い', async () => {
+	test('without changes, gives the same tree as HEAD and no diff', async () => {
 		const tree = await snapshotWorkingTree(git);
 		expect(tree).toBe(await revParse(git, 'HEAD^{tree}'));
 		expect(await hasDiff(git, 'HEAD', tree)).toBe(false);
 	});
 
-	test('未追跡ファイルと変更を含むツリーを作り、本物の index は触らない。前回のツリーとの差分で「差分のみ」が切り出せる', async () => {
+	test('builds a tree with untracked files and changes without touching the real index, and the diff from the previous tree gives only what changed', async () => {
 		await writeFile(join(dir, 'a.txt'), 'two\n');
 		await writeFile(join(dir, 'b.txt'), 'new\n');
 		const tree = await snapshotWorkingTree(git);
@@ -60,7 +60,7 @@ describe('snapshotWorkingTree', () => {
 		expect(await hasDiff(git, tree, next)).toBe(true);
 	});
 
-	test('.gitignore のファイルはスナップショットに入らない', async () => {
+	test('leaves files in .gitignore out of the snapshot', async () => {
 		await writeFile(join(dir, '.gitignore'), 'ignored.txt\n');
 		await writeFile(join(dir, 'ignored.txt'), 'x\n');
 		const tree = await snapshotWorkingTree(git);
@@ -69,7 +69,7 @@ describe('snapshotWorkingTree', () => {
 		expect(stat).not.toContain('ignored.txt');
 	});
 
-	test('変更パスを列挙でき、git add -f された無視ファイルは本物の index だけに残ってスナップショットと食い違う', async () => {
+	test('lists changed paths, and an ignored file added with git add -f stays only in the real index and differs from the snapshot', async () => {
 		await writeFile(join(dir, '.gitignore'), 'ignored.txt\n');
 		await writeFile(join(dir, 'ignored.txt'), 'x\n');
 		await writeFile(join(dir, 'a.txt'), 'two\n');
@@ -90,7 +90,7 @@ describe('snapshotWorkingTree', () => {
 		]);
 	});
 
-	test('ツリー内のファイルを読め、無いパスは null になる', async () => {
+	test('reads files in a tree and returns null for missing paths', async () => {
 		await writeFile(join(dir, 'a.txt'), 'two\n');
 		await writeFile(join(dir, 'b.txt'), 'new\n');
 		const tree = await snapshotWorkingTree(git);
@@ -101,7 +101,7 @@ describe('snapshotWorkingTree', () => {
 });
 
 describe('isIgnored', () => {
-	test('作業用ディレクトリの .gitignore（中身 *）だけで、その中のファイルが無視される', async () => {
+	test('the .gitignore of the working directory (containing *) alone makes git ignore the files in it', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'review-loop-ignore-'));
 		try {
 			const git = createGitRunner(dir, TEST_GIT_ENV);

@@ -12,8 +12,8 @@ import { PHASE_LABELS, resolveRunState, writeRunState } from './state';
 
 afterEach(() => setLanguage(DEFAULT_LANGUAGE));
 
-describe('出力の言語', () => {
-	test('文言・表・検証のメッセージは、読むときの言語で出る', () => {
+describe('output language', () => {
+	test('messages, tables and validation messages come out in the language at the time they are read', () => {
 		expect(t('日本語', 'English')).toBe('日本語');
 		expect(PHASE_LABELS.done).toBe('完了');
 		setLanguage('en');
@@ -24,7 +24,7 @@ describe('出力の言語', () => {
 		);
 	});
 
-	test('英語の雛形でも、一覧の行を照合できる', () => {
+	test('rows of the list can be matched in the English template too', () => {
 		setLanguage('en');
 		const template = outOfScopeTemplate();
 		const runId = '2026-10-16.183005';
@@ -38,7 +38,7 @@ describe('出力の言語', () => {
 		).toBe(true);
 	});
 
-	test('引数、設定ファイル、既定の順に決め、読めない設定や不正な値は無視する', async () => {
+	test('is decided by the argument, the settings file and the default in that order, ignoring unreadable settings and invalid values', async () => {
 		const repo = await mkdtemp(join(tmpdir(), 'review-loop-lang-'));
 		try {
 			await runProcess('git', ['init', '-q'], {
@@ -49,7 +49,7 @@ describe('出力の言語', () => {
 				writeFile(join(repo, '.claude', 'review-loop.json'), text);
 			await mkdir(join(repo, '.claude'));
 			expect(await detectLanguage([], repo)).toBe('ja');
-			// 他の項目が不正でも、言語は読む（その間違いを英語で報告するため）
+			// The language is read even if other keys are invalid (so that the mistake is reported in English)
 			await configure('{"language":"en","maxRound":3}');
 			expect(await detectLanguage([], repo)).toBe('en');
 			expect(await detectLanguage(['--language', 'ja'], repo)).toBe('ja');
@@ -63,7 +63,7 @@ describe('出力の言語', () => {
 		}
 	});
 
-	test('Run の状態を読んだら、その Run の言語に合わせる', async () => {
+	test('switches to the language of the Run once its state is read', async () => {
 		const workDir = await mkdtemp(join(tmpdir(), 'review-loop-lang-run-'));
 		try {
 			const state = makeRunState();

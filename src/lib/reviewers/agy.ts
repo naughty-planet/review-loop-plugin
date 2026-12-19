@@ -1,29 +1,37 @@
 /**
- * agy（Antigravity CLI）のレビュアー。改造していない CLI をヘッドレス（`agy -p`）で呼ぶ
- * （Antigravity の規約が別のハーネスからの呼び出しとして認めている形。認証情報を直接使わない）。
+ * The agy (Antigravity CLI) reviewer. Calls the unmodified CLI headlessly (`agy -p`), the form that Antigravity's
+ * terms allow for calls from another harness. Credentials are never used directly.
  *
- * agy には Codex の `-s read-only` に当たるモードが無い（plan モードは計画の前置きだけを返して止まり、
- * 許可していないコマンドを 1 回でも試すとレビューがそこで終わる。2026-12-03 実測）。そこで、
- * スナップショットを展開した使い捨てのクローン（review-copy.ts）で動かし、利用者の作業ツリー・ブランチ・stash・設定に
- * 書き込めないようにする。`--sandbox` でコマンドの届く範囲も絞る。
+ * agy has no mode equivalent to Codex's `-s read-only` (plan mode returns only the preamble of a plan and stops,
+ * and trying even one command that is not allowed ends the review there; measured on 2026-12-03). It therefore
+ * runs in a throwaway clone with the snapshot expanded into it (review-copy.ts), so that it cannot write to the
+ * user's working tree, branches, stashes or configuration. `--sandbox` also narrows what commands can reach.
  *
- * サンドボックスは許可していない場所を隠すので、そのままではホームの下（mise など）にある node や bun を起動できず、
- * コピーに無い依存（node_modules）も使えない。設定の agy.readPaths を読み取り専用で見せ、agy.linkPaths は
- * 元のリポジトリの同じ場所をコピーの中に複製する（macOS の APFS・Linux の btrfs などではファイルシステムの複製で、速く容量を食わない。
- * リンクで置くと、依存先を持つパッケージが依存を探しに元のリポジトリをさかのぼり、サンドボックスに阻まれる。copyInto）。
- * コピーが alternates で読む元の .git/objects も読み取り専用で見せる（`--settings` で `read_file(...)` の許可ルールを渡す。
- * 利用者自身の agy の許可ルールは引き継ぐ）。2026-12-03 実測で、これでこのリポジトリの `bun test` が agy の中で通った。
+ * The sandbox hides locations that are not allowed, so on its own it cannot start a node or bun that lives under
+ * the home directory (mise and the like), nor use dependencies missing from the copy (node_modules). agy.readPaths
+ * in the settings are shown read-only, and agy.linkPaths are replicated into the copy from the same place in the
+ * original repository (a file system clone on macOS APFS, Linux btrfs and the like, which is fast and takes little
+ * space. With links, a package that has dependencies looks for them by walking up the original repository and is
+ * blocked by the sandbox; see copyInto).
+ * The original .git/objects, which the copy reads through alternates, is also shown read-only (by passing
+ * `read_file(...)` allow rules with `--settings`; the user's own agy allow rules are carried over). Measured on
+ * 2026-12-03: with this, this repository's `bun test` passed inside agy.
  *
- * MCP のツールは、設定の agy.allowRules のルールを同じ `--settings` に足した回だけ使える。ヘッドレスの agy は確認を出せず、
- * 許可の無い MCP のツールを呼ぶと自動で拒否して、その場で会話ごと打ち切る（終了コード 0・空の応答。2026-12-05 実測、agy 1.5.24）。
- * 許可が無い限り再実行しても同じ所で止まるので、拒否された対象をツールのエラー文から拾って案内に出す。
- * 利用者の設定の ask に重なるツールも、許可ルールを渡していても同じように打ち切られる（Deny > Ask > Allow）。deny に重なるツールは
- * エラーになるだけで、会話は打ち切られずに続く（どちらも 2026-12-05 実測）。
+ * MCP tools can be used only in runs where the agy.allowRules rules from the settings are added to the same
+ * `--settings`. Headless agy cannot ask for confirmation; when an MCP tool that is not allowed is called, it
+ * denies it automatically and ends the whole conversation on the spot (exit code 0 and an empty response; measured
+ * on 2026-12-05 with agy 1.5.24).
+ * Unless it is allowed, a rerun stops at the same point, so the denied target is picked out of the tool's error
+ * message and shown in the guidance.
+ * Tools matching an ask rule in the user's settings end the conversation in the same way even when an allow rule
+ * is passed (Deny > Ask > Allow). Tools matching a deny rule only return an error, and the conversation goes on
+ * without being cut off (both measured on 2026-12-05).
  *
- * 失敗の判定は終了コードだけに頼らない。操作が拒否されて途中で終わっても、終了コード 0・status SUCCESS で
- * 空の応答を返すことがあるので、`--output-format stream-json` の結果行を読み、構造化された最終応答
- * （`structured_output`）が無いか、拒否された操作があれば（途中で打ち切られた不完全なレビューかもしれない）失敗にする。agy には `--ephemeral` に当たるものが無く、
- * レビューのたびに agy の会話履歴が 1 件ずつ残る。
+ * Failure is not judged by the exit code alone. Even when an operation is denied and the run ends midway, agy may
+ * return an empty response with exit code 0 and status SUCCESS, so the result line of
+ * `--output-format stream-json` is read, and the review fails if there is no structured final response (`structured_output`) or if
+ * any operation was denied (it may be an incomplete review that was cut off). agy has no equivalent of
+ * `--ephemeral`, so every review leaves one entry in agy's conversation history.
  */
 import { constants } from 'node:fs';
 import { cp, lstat, mkdir, realpath, rm } from 'node:fs/promises';
@@ -45,11 +53,14 @@ export type AgyArgsInput = {
 	effort: string | null;
 	schemaPath: string;
 	timeoutMinutes: number;
-	/** `--settings` に渡す設定ファイル。null なら付けない */
+	/** Settings file passed with `--settings`. null means the flag is not added */
 	settingsPath: string | null;
 };
 
-/** 依頼文は最後の `-p` の値として渡す（`-p` の直後に別のフラグを置くと、それを依頼文と取り違える） */
+/**
+ * The prompt is passed as the value of the final `-p` (if another flag came right after `-p`, it would be taken as
+ * the prompt)
+ */
 export const buildAgyArgs = (input: AgyArgsInput): string[] => [
 	'--sandbox',
 	'--disable-slash-commands',
@@ -65,10 +76,10 @@ export const buildAgyArgs = (input: AgyArgsInput): string[] => [
 	'-p',
 ];
 
-/** agy が `--print-timeout` で自分から終わるのを待つ猶予。過ぎたら止める */
+/** Grace period for agy to exit by itself on `--print-timeout`. After that it is stopped */
 const KILL_GRACE_MS = 60_000;
 
-/** print-timeout で打ち切られたときの終了コード */
+/** Exit code when cut off by print-timeout */
 const PRINT_TIMEOUT_EXIT_CODE = 3;
 
 const AgyResultSchema = v.object({
@@ -89,18 +100,27 @@ const AgyResultSchema = v.object({
 export type AgyResult = v.InferOutput<typeof AgyResultSchema>;
 
 export type AgyStream = {
-	/** 最後の result イベント。無ければ null */
+	/** The last result event, or null if there is none */
 	result: AgyResult | null;
-	/** 実行したコマンド（ログ用） */
+	/** Commands that were run (for the log) */
 	commands: string[];
-	/** 権限の確認で拒否された操作。ツールのエラー文から拾った、ルールの形（`mcp(supabase/execute_sql)`） */
+	/**
+	 * Operations denied by a permission check, in rule form (`mcp(supabase/execute_sql)`), taken from the tool's error
+	 * message
+	 */
 	deniedRules: string[];
 };
 
-/** 権限で拒否されたツールのエラー文（`permission check failed for mcp "supabase/execute_sql": user denied permission ...`） */
+/**
+ * Error message of a tool denied by permissions
+ * (`permission check failed for mcp "supabase/execute_sql": user denied permission ...`)
+ */
 const PERMISSION_DENIED_PATTERN = /permission check failed for (\w+) "([^"]+)"/;
 
-/** `--output-format stream-json` の出力（1 行 1 イベントの NDJSON）から、結果・実行したコマンド・拒否された操作を取り出す */
+/**
+ * Extracts the result, the commands run and the denied operations from the output of `--output-format stream-json`
+ * (NDJSON, one event per line)
+ */
 export const parseAgyStream = (stdout: string): AgyStream => {
 	let result: AgyResult | null = null;
 	const commands: string[] = [];
@@ -142,7 +162,7 @@ export const parseAgyStream = (stdout: string): AgyStream => {
 	return { result, commands, deniedRules: [...deniedRules] };
 };
 
-/** `mcp(...)` のルールの対象。`mcp(*)` はサーバーもツールも `*`。mcp のルールでなければ null */
+/** Target of an `mcp(...)` rule. For `mcp(*)` both server and tool are `*`. null if it is not an mcp rule */
 const parseMcpRule = (rule: string): { server: string; tool: string } | null => {
 	const target = /^mcp\((.*)\)$/s.exec(rule)?.[1];
 	if (target === undefined) return null;
@@ -154,8 +174,8 @@ const parseMcpRule = (rule: string): { server: string; tool: string } | null => 
 };
 
 /**
- * 2 つの mcp のルールが同じツールに当たりうるか（`*` はどれにも当たる）。拒否された対象が渡した許可ルールに入っているかと、
- * 利用者の deny・ask が許可ルールに重なるかを見る
+ * Whether two mcp rules can match the same tool (`*` matches anything). Used to see whether a denied target is
+ * covered by the allow rules that were passed, and whether the user's deny or ask rules overlap the allow rules
  */
 export const mcpRulesOverlap = (a: string, b: string): boolean => {
 	const x = parseMcpRule(a);
@@ -168,14 +188,17 @@ export const mcpRulesOverlap = (a: string, b: string): boolean => {
 };
 
 /**
- * 案内のコマンドの例（`--agy-allow-rule '...'`）に載せてよい対象。対象の名前は agy の出力から来るので、英数字と `_`・`-`・`.`
- * （ツールは `/` も）だけのものに限る（引用符などシェルで意味を持つ文字を、そのままコマンドの例に入れない）
+ * Targets that may appear in the example command in the guidance (`--agy-allow-rule '...'`). The names come from
+ * agy's output, so they are limited to alphanumerics, `_`, `-` and `.` (and `/` for tools), so that quotes and
+ * other characters with meaning in a shell never go straight into an example command
  */
 const HINT_SAFE_MCP_RULE = /^mcp\([A-Za-z0-9_.-]+\/[A-Za-z0-9_.\/-]+\)$/;
 
 /**
- * MCP の拒否で打ち切られたときの案内。許可が無い限り再実行では直らないので、拒否された対象と足し方を出す。
- * 設定は Run の開始時に保存されるので、進行中の Run には request-review の `--agy-allow-rule` で足す
+ * Guidance for when an MCP denial cut the review off. A rerun does not help unless the tool is allowed, so it
+ * shows the denied target and how to add it.
+ * Settings are saved when the Run starts, so for a Run in progress the rule is added with request-review's
+ * `--agy-allow-rule`.
  */
 const describeMcpDenial = (
 	targets: readonly string[],
@@ -206,7 +229,10 @@ const describeMcpDenial = (
 	);
 };
 
-/** 実行結果から、レビューの成否を決める。allowRules は、その回に渡した MCP の許可ルール（拒否されたときの案内に使う） */
+/**
+ * Decides from the execution result whether the review succeeded. allowRules are the MCP allow rules passed in
+ * that run (used in the guidance on a denial)
+ */
 export const judgeAgyRun = (
 	run: ProcessResult,
 	timeoutMinutes: number,
@@ -288,7 +314,7 @@ export const judgeAgyRun = (
 	return { notes, outcome: { ok: true, output: parsed.output } };
 };
 
-/** `~` と `~/...` を home に置き換える */
+/** Replaces `~` and `~/...` with home */
 export const expandHome = (path: string, home: string): string =>
 	path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path;
 
@@ -301,23 +327,29 @@ const exists = (path: string): Promise<boolean> =>
 		() => false,
 	);
 
-/** 複製に使うコマンド（候補を順に試す）。速く容量を食わない、ファイルシステムの複製（CoW）を優先する */
+/**
+ * Commands used for replication (candidates are tried in order). Prefers a file system clone (CoW), which is fast
+ * and takes little space
+ */
 export const cloneCommands = (
 	platform: NodeJS.Platform,
 	source: string,
 	target: string,
 ): [string, string[]][] => {
-	if (platform === 'darwin') return [['cp', ['-c', '-R', source, target]]]; // APFS の clonefile
-	if (platform === 'linux') return [['cp', ['-R', '--reflink=auto', source, target]]]; // btrfs・XFS などの reflink。無理なら普通のコピー
+	if (platform === 'darwin') return [['cp', ['-c', '-R', source, target]]]; // clonefile on APFS
+	if (platform === 'linux') return [['cp', ['-R', '--reflink=auto', source, target]]]; // reflink on btrfs, XFS and the like; an ordinary copy if not possible
 	return [];
 };
 
 /**
- * source を target に複製する（リンクではなく、コピーの中の本物のファイルにする）。
- * リンクで置くと、Bun や Node はリンク先の実体（元のリポジトリの中）から親をさかのぼって依存を探し、サンドボックスが隠した
- * 元のリポジトリのディレクトリに阻まれて、依存先を持つパッケージの読み込みが `Cannot find package` で落ちる（2026-12-10 に agy 1.5.28 で実測）。
- * 複製なら、コピーの中だけで解決が閉じる。中のシンボリックリンクはそのまま写す（相対リンクはコピーの中を指す）。
- * 複製のコマンドが無いか失敗したら、Node の fs.cp（使えればファイルごとに CoW、無理なら普通のコピー）に切り替え、補足に書く。
+ * Replicates source to target (as real files inside the copy, not as a link).
+ * With a link, Bun and Node look for dependencies by walking up from the link's real location (inside the original
+ * repository), are blocked by the original repository's directories that the sandbox hides, and loading a package
+ * that has dependencies fails with `Cannot find package` (measured on 2026-12-10 with agy 1.5.28).
+ * With a replica, resolution stays within the copy. Symbolic links inside are copied as they are (relative links
+ * point inside the copy).
+ * If there is no replication command or it fails, this falls back to Node's fs.cp (CoW per file where available,
+ * an ordinary copy otherwise) and says so in the notes.
  */
 export const copyInto = async (
 	source: string,
@@ -351,8 +383,10 @@ export const copyInto = async (
 };
 
 /**
- * コピーが alternates で読む、元のリポジトリのオブジェクトの置き場所（実体のパス。入れ子の alternates もたどる）。
- * サンドボックスがこれを隠すと、コピーの中の `git diff` や `git status` が `fatal: bad object HEAD` で落ちる（2026-12-03 実測）
+ * Where the original repository's objects that the copy reads through alternates are stored (real paths; nested
+ * alternates are followed too).
+ * If the sandbox hides them, `git diff` and `git status` in the copy fail with `fatal: bad object HEAD` (measured
+ * on 2026-12-03).
  */
 export const findAlternateObjectDirs = async (
 	objectsDir: string,
@@ -377,17 +411,21 @@ export const findAlternateObjectDirs = async (
 };
 
 export type SandboxAccess = {
-	/** `read_file(...)` の許可ルール */
+	/** `read_file(...)` allow rules */
 	rules: string[];
-	/** ログに添える補足（飛ばした場所など） */
+	/** Extra notes for the log (skipped locations and so on) */
 	notes: string[];
 };
 
 /**
- * readPaths と linkPaths から、サンドボックスに見せる場所の許可ルールを作り、linkPaths をコピーの中に複製する。
- * コピーが読む元のリポジトリのオブジェクト（.git/objects）は、設定に関わらず読み取りを許可する（依頼文の `git diff HEAD <ツリー>` を通すため）。
- * サンドボックスはリンクをたどった先の実体で判定するので、実体のパスを許可する（readPaths は、agy 自身のファイル操作用に元の書き方のパスも足す）。
- * 無い場所は飛ばして補足に書く（チームの人によってツールの置き場所が違っても、レビューは止めない）。
+ * Builds the allow rules for the locations shown to the sandbox from readPaths and linkPaths, and replicates
+ * linkPaths into the copy.
+ * Reading the original repository's objects that the copy uses (.git/objects) is allowed whatever the settings say
+ * (so that `git diff HEAD <tree>` in the prompt works).
+ * The sandbox judges by the real location after following links, so real paths are allowed (for readPaths the path
+ * as written is added too, for agy's own file operations).
+ * Missing locations are skipped and mentioned in the notes (tools may be installed in different places for each
+ * team member, and that should not stop the review).
  */
 export const prepareSandboxAccess = async (input: {
 	copyDir: string;
@@ -437,7 +475,8 @@ export const prepareSandboxAccess = async (input: {
 			`agy.linkPaths の ${path}: ${failure}`,
 			`${path} in agy.linkPaths: ${failure}`,
 		));
-		// 中の絶対パスのリンク（.venv/bin の python など）が元の場所を指していても読めるよう、元の実体も許可する
+		// Allow the original location too, so that absolute links inside (python in .venv/bin, for example) that point to
+		// it can be read
 		allow(real);
 	}
 	for (const dir of await findAlternateObjectDirs(join(input.copyDir, '.git', 'objects'))) {
@@ -446,7 +485,7 @@ export const prepareSandboxAccess = async (input: {
 	return { rules: [...rules], notes };
 };
 
-/** 利用者の agy の設定ファイル（許可ルールを引き継ぐため。読むだけで、書き込まない） */
+/** The user's agy settings file (to carry over the allow rules; it is only read, never written) */
 const userAgySettingsPath = (home: string): string =>
 	join(home, '.gemini', 'antigravity-cli', 'settings.json');
 
@@ -454,9 +493,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * `--settings` に渡す設定。利用者の設定の `permissions`（deny や ask を含む）に、allow のルールを足したもの。
- * `--settings` が利用者の permissions を置き換えても、利用者の deny が外れないようにする（Deny > Ask > Allow なので、利用者の deny・ask が勝つ）。
- * 足すルールが無ければ null（`--settings` を付けず、利用者の設定のまま動かす）
+ * Settings passed with `--settings`: the `permissions` in the user's settings (including deny and ask) with rules
+ * added to allow.
+ * This keeps the user's deny rules even if `--settings` replaces the user's permissions (Deny > Ask > Allow, so
+ * the user's deny and ask win).
+ * null if there are no rules to add (`--settings` is not passed, and agy runs with the user's settings as they
+ * are).
  */
 export const buildAgySettings = (
 	userSettings: unknown,
@@ -471,7 +513,7 @@ export const buildAgySettings = (
 	return { permissions: { ...permissions, allow: [...allow, ...rules] } };
 };
 
-/** 利用者の設定の permissions.<list> のうち、文字列のルール */
+/** The rules in permissions.<list> of the user's settings that are strings */
 export const userPermissionRules = (
 	userSettings: unknown,
 	list: 'allow' | 'ask' | 'deny',

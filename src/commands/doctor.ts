@@ -1,11 +1,13 @@
 /**
- * 導入の診断。review-loop を回す前提（Bun・設定で有効なレビュアーの CLI とログイン・git・設定・権限の allow・lint とテスト・
- * 残った Run）を確かめて一覧にする。レビュアーにレビューは出さない。Stop フックが効くか・ループ中に権限の確認が出ないかは Claude Code の中で回さないと
- * 確かめられないので、それは doctor スキルが案内する試運転に任せる。
+ * Diagnoses the installation. Checks and lists what review-loop needs (Bun, the CLIs and logins of the reviewers
+ * enabled in the settings, git, the settings, permission allow rules, lint and tests, leftover Runs). It does not
+ * ask the reviewers for a review. Whether the Stop hook works and whether permission prompts appear during the
+ * loop can only be checked by running inside Claude Code, so that is left to the trial run that the doctor skill
+ * guides.
  *
  *   bun dist/doctor.mjs [--run-commands] [--language <ja|en>]
  *
- * NG が 1 件でもあれば終了コード 1。
+ * The exit code is 1 if there is even one NG.
  */
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -45,7 +47,7 @@ const pathExists = (path: string): Promise<boolean> =>
 
 export const MIN_BUN_VERSION = '1.3.0';
 
-/** lint・テストを実行して確かめるときの打ち切り時間 */
+/** Time limit when lint and tests are run as a check */
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 
 export type CheckStatus = 'ok' | 'warn' | 'fail';
@@ -53,7 +55,7 @@ export type CheckResult = {
 	label: string;
 	status: CheckStatus;
 	detail: string;
-	/** 対処の方法。ok では出さない */
+	/** How to fix it. Not shown when ok */
 	hint?: string;
 };
 
@@ -62,7 +64,7 @@ const STATUS_MARKS = localizedRecord<CheckStatus>(
 	{ ok: '[OK]  ', warn: '[WARN]', fail: '[NG]  ' },
 );
 
-/** `1.3.0` 形式の比較。数字以外の部分（`-canary` など）は無視する */
+/** Compares versions of the form `1.3.0`. Anything other than numbers (`-canary` and so on) is ignored */
 export const isVersionAtLeast = (version: string, min: string): boolean => {
 	const parse = (text: string) =>
 		text.split('.').map((part) => Number.parseInt(part, 10) || 0);
@@ -79,8 +81,10 @@ const escapeRegExp = (text: string): string =>
 	text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Claude Code の Bash の allow 規則がコマンドに当てはまるか。`*` は任意の文字列、末尾の `:*` は前方一致の古い書き方。
- * 本物の判定（複合コマンドの分割など）までは真似しないので、doctor の目安として使う。
+ * Whether a Claude Code Bash allow rule matches a command. `*` is any string, and a trailing `:*` is the old
+ * notation for a prefix match.
+ * It does not imitate the real matching in full (splitting compound commands and so on), so doctor uses it as a
+ * rough guide.
  */
 export const matchesAllowRule = (rule: string, command: string): boolean => {
 	if (rule === 'Bash') return true;
@@ -96,8 +100,9 @@ export const matchesAllowRule = (rule: string, command: string): boolean => {
 export type SettingsFile = { path: string; text: string | null };
 
 /**
- * 設定ファイルの permissions.allow から、コマンドに当てはまる最初の規則を探す。
- * 規則が見つかっても残りのファイルは読み、JSON として読めないものをすべて返す。
+ * Finds the first rule matching the command in permissions.allow of the settings files.
+ * Even after a rule is found the remaining files are read, and every file that cannot be parsed as JSON is
+ * returned.
  */
 export const findAllowRule = (
 	files: readonly SettingsFile[],
@@ -181,10 +186,13 @@ export const checkCodex = async (cwd: string): Promise<CheckResult[]> => {
 	];
 };
 
-/** `agy usage` の「残り」がこの割合を下回ったら注意にする */
+/** Warn when "remaining" in `agy usage` is below this percentage */
 export const AGY_LOW_QUOTA_PERCENT = 10;
 
-/** `agy usage` の出力（タブ区切りで「モデル群・枠・残り %・リセット時刻」）から、残りの少ない枠を拾う */
+/**
+ * Picks the quotas that are running low from the output of `agy usage` (tab-separated: model group, quota,
+ * remaining %, reset time)
+ */
 export const findLowAgyQuotas = (usage: string): string[] =>
 	usage
 		.split('\n')
@@ -270,7 +278,7 @@ export const checkAgy = async (cwd: string): Promise<CheckResult[]> => {
 	return results;
 };
 
-/** agy.readPaths・agy.linkPaths が無い場所を指していないか（無い場所はレビューで飛ばすだけなので warn） */
+/** Whether agy.readPaths and agy.linkPaths point to missing locations (warn, because a review merely skips them) */
 export const checkAgyAccess = async (
 	root: string,
 	config: Pick<ReviewLoopConfig, 'agy'>,
@@ -317,9 +325,10 @@ export const checkAgyAccess = async (
 };
 
 /**
- * agy.allowRules が、利用者自身の agy の設定の deny・ask に負けていないか。agy は Deny > Ask > Allow の順で決める。
- * ask に重なるツールは、ヘッドレスでは確認を出せずに拒否され、レビューが打ち切られる。deny に重なるツールは使えないが、
- * レビューは続く（2026-12-05 実測、agy 1.5.24）
+ * Whether agy.allowRules lose to deny or ask rules in the user's own agy settings. agy decides in the order Deny >
+ * Ask > Allow.
+ * Tools matching ask are denied in headless mode, where no confirmation is possible, and the review is cut off.
+ * Tools matching deny cannot be used, but the review continues (measured on 2026-12-05 with agy 1.5.24).
  */
 export const checkAgyAllowRules = async (
 	config: Pick<ReviewLoopConfig, 'agy'>,
@@ -415,13 +424,13 @@ const checkConfig = async (
 	}
 };
 
-/** ユーザー設定の置き場所。CLAUDE_CONFIG_DIR があればそちら */
+/** Where the user settings live: CLAUDE_CONFIG_DIR if it is set */
 const userSettingsPath = (): string =>
 	join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
 
 const checkAllowRule = async (root: string): Promise<CheckResult> => {
 	const label = t('権限の allow', 'Permission allow rule');
-	// dist の外（開発中の bun src/...）からはプラグインのキャッシュの場所が分からない
+	// From outside dist (bun src/... during development), the location of the plugin cache is unknown
 	const sample = scriptCommand('start-run');
 	if (sample.includes('${CLAUDE_PLUGIN_ROOT}')) {
 		return {
@@ -443,7 +452,7 @@ const checkAllowRule = async (root: string): Promise<CheckResult> => {
 	);
 	const { match, unreadable } = findAllowRule(files, `${sample} --task x`);
 	const notes = unreadable.map((path) => t(`JSON として読めません: ${path}`, `Cannot be read as JSON: ${path}`));
-	// 読めない設定ファイルは Claude Code にも無視され、そこに書いた権限も効かない
+	// Claude Code ignores unreadable settings files too, so permissions written there have no effect
 	const fixUnreadable = t(
 		`JSON の書き間違い（末尾のカンマ・引用符の閉じ忘れなど）を直す: ${unreadable.join(', ')}`,
 		`Fix the JSON mistake (a trailing comma, an unclosed quote and so on): ${unreadable.join(', ')}`,
@@ -586,13 +595,13 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		switchFlags: ['--run-commands'],
 		usage: `Usage: ${scriptCommand('doctor')} [--run-commands] [--language <ja|en>]`,
 	});
-	// 言語は入口（run-main.ts）が決めている。ここでは値の間違いだけを報告する
+	// The entry point (run-main.ts) has already decided the language. Only an invalid value is reported here
 	parseLanguage(values.get('--language'));
 	const cwd = process.cwd();
 	const results: CheckResult[] = [checkBun()];
 	const root = await findRepoRoot(cwd);
 	const configCheck = root === null ? null : await checkConfig(root);
-	// 設定が読めないときは既定のレビュアーを確かめる（設定の NG は別の行で出る）
+	// When the settings cannot be read, check the default reviewers (the NG for the settings appears on its own line)
 	const reviewers = configCheck?.config?.reviewers ?? DEFAULT_CONFIG.reviewers;
 	for (const id of reviewers) results.push(...(await REVIEWER_CHECKS[id](cwd)));
 	if (root === null || configCheck === null) {

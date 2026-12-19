@@ -15,7 +15,7 @@ import {
 } from './doctor';
 
 describe('isVersionAtLeast', () => {
-	test('数字の部分ごとに比べ、桁数の違いと接尾辞は無視する', () => {
+	test('compares each numeric part and ignores differences in digit count and suffixes', () => {
 		expect(isVersionAtLeast('1.3.0', '1.3.0')).toBe(true);
 		expect(isVersionAtLeast('1.10.0', '1.3.0')).toBe(true);
 		expect(isVersionAtLeast('1.2.9', '1.3.0')).toBe(false);
@@ -23,7 +23,7 @@ describe('isVersionAtLeast', () => {
 		expect(isVersionAtLeast('1.4.0-canary', '1.3.0')).toBe(true);
 	});
 
-	test('checkBun は下限を下回ると NG にして更新を案内する', () => {
+	test('checkBun gives NG below the minimum and suggests updating', () => {
 		expect(checkBun('1.4.2').status).toBe('ok');
 		expect(checkBun('1.2.0')).toMatchObject({
 			status: 'fail',
@@ -35,7 +35,7 @@ describe('isVersionAtLeast', () => {
 describe('matchesAllowRule', () => {
 	const command = 'bun /Users/a/.claude/plugins/cache/review-loop/review-loop/0.2.0/dist/start-run.mjs --task x';
 
-	test('README の規則と、Bash 全体・前方一致の書き方が当てはまる', () => {
+	test('matches the rules in the README, all of Bash, and the prefix notation', () => {
 		expect(
 			matchesAllowRule(
 				'Bash(bun */.claude/plugins/cache/review-loop/review-loop/*/dist/*)',
@@ -47,7 +47,7 @@ describe('matchesAllowRule', () => {
 		expect(matchesAllowRule('Bash(bun:*)', command)).toBe(true);
 	});
 
-	test('別のコマンド・別のツール・正規表現の記号は当てはまらない', () => {
+	test('does not match other commands, other tools or regular expression symbols', () => {
 		expect(
 			matchesAllowRule(
 				'Bash(node */.claude/plugins/cache/review-loop/review-loop/*/dist/*)',
@@ -60,7 +60,7 @@ describe('matchesAllowRule', () => {
 });
 
 describe('findAllowRule', () => {
-	test('最初に当てはまった規則とファイルを返し、その後ろも含めて読めない JSON をすべて返す', () => {
+	test('returns the first matching rule and its file, and every unreadable JSON including those after it', () => {
 		const result = findAllowRule(
 			[
 				{ path: 'missing.json', text: null },
@@ -78,7 +78,7 @@ describe('findAllowRule', () => {
 		});
 	});
 
-	test('どこにも無ければ null', () => {
+	test('is null when no file has one', () => {
 		expect(
 			findAllowRule([{ path: 'a.json', text: '{}' }], 'bun x').match,
 		).toBeNull();
@@ -86,7 +86,7 @@ describe('findAllowRule', () => {
 });
 
 describe('formatReport', () => {
-	test('状態の印・複数行の詳細・NG と注意の対処・件数を出し、OK の対処は出さない', () => {
+	test('shows status marks, multi-line details, fixes for NG and warnings, and counts, but no fixes for OK', () => {
 		expect(
 			formatReport([
 				{ label: 'A', status: 'ok', detail: '1 行目\n2 行目', hint: '出さない' },
@@ -109,7 +109,7 @@ describe('formatReport', () => {
 });
 
 describe('findLowAgyQuotas', () => {
-	test('残りが 10% を下回る枠だけを拾う', () => {
+	test('picks only the quotas with less than 10% remaining', () => {
 		const usage = [
 			'Gemini Models\tWeekly Limit Remaining\t98%\t2026-12-09T03:14:19Z',
 			'Gemini Models\tFive Hour Limit Remaining\t7%\t2026-12-03T05:57:18Z',
@@ -124,7 +124,7 @@ describe('findLowAgyQuotas', () => {
 });
 
 describe('checkAgyAccess', () => {
-	test('指定が無ければ warn、あれば無い場所だけを warn で挙げる', async () => {
+	test('warns when nothing is set, and otherwise warns listing only the missing locations', async () => {
 		const base = await mkdtemp(join(tmpdir(), 'doctor-agy-'));
 		try {
 			const home = join(base, 'home');
@@ -158,7 +158,7 @@ describe('checkAgyAccess', () => {
 });
 
 describe('checkAgyAllowRules', () => {
-	test('利用者の agy の設定の deny・ask に重なるルールがあれば warn で挙げ、無ければ ok', async () => {
+	test('warns listing the rules that overlap deny or ask in the agy settings of the user, and is ok when there are none', async () => {
 		const home = await mkdtemp(join(tmpdir(), 'doctor-agy-rules-'));
 		try {
 			const config = {
@@ -172,13 +172,13 @@ describe('checkAgyAllowRules', () => {
 				status: 'ok' as const,
 				detail: 'mcp(supabase/*), mcp(fmp/quote), mcp(j-quants-doc-mcp/*)',
 			};
-			// 設定ファイルが無い
+			// No settings file
 			expect(await checkAgyAllowRules(config, home)).toEqual(ok);
 			const settingsDir = join(home, '.gemini', 'antigravity-cli');
 			await mkdir(settingsDir, { recursive: true });
 			const writeSettings = (permissions: unknown) =>
 				writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ permissions }));
-			// allow と、重ならない deny・ask は問題にしない
+			// allow, and deny or ask rules that do not overlap, are not a problem
 			await writeSettings({
 				allow: ['mcp(supabase/execute_sql)'],
 				deny: ['command(rm -rf)', 'mcp(edinetdb/*)'],

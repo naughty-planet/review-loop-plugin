@@ -1,22 +1,30 @@
 /**
- * 作業ツリーをスナップショットし、設定のレビュアー（Codex・agy）に読み取り専用でレビューさせ、所見を ID 付きで保存・表示する。
+ * Takes a snapshot of the working tree, has the reviewers in the settings (Codex, agy) review it read-only, and
+ * saves and shows the findings with IDs.
  *
- *   bun dist/request-review.mjs [--run <run-id>] [--request <依頼書のパス>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--agy-allow-rule <ルール>] [--skip-reviewer <reviewer>] [--timeout-minutes <n>] [--max-rounds <n>]
+ *   bun dist/request-review.mjs [--run <run-id>] [--request <path of the request>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--agy-allow-rule <rule>] [--skip-reviewer <reviewer>] [--timeout-minutes <n>] [--max-rounds <n>]
  *
- * 1 回目は依頼書（既定 `.tmp/review-loop/<run>/1.request.md`）が必要。2 回目以降は前回のスナップショットからの
- * 差分と前回の対応表をレビュアーに渡す。レビュアーが複数なら同じ依頼文で並列に動かし、所見を 1 つの一覧にまとめる。
- * 1 人でも失敗したら工程を review_failed にして止める（曖昧な失敗で勝手に再実行しない）。同じコマンドで再実行すると、
- * 同じツリー・同じモデルと effort で成功していたレビュアーの結果は使い回し、失敗したレビュアーだけを動かす。
- * 依頼者が判断したときだけ、`--skip-reviewer <reviewer>` でそのラウンドを残りのレビュアーだけで進められる。
- * agy が MCP の拒否で止まったときは、依頼者が許可したときだけ、`--agy-allow-rule <ルール>` でその Run の agy.allowRules に足して再実行する
- * （設定は Run の開始時に保存するので、設定ファイルへ足しても進行中の Run には効かない）。
- * ラウンド上限に達した Run（max_rounds）は、依頼者が続行を選んだときだけ `--max-rounds <n>` で上限を増やして再開する。
- * 完了準備・確認待ちの Run も、レビュー後に作業ツリーが変わって finish-run が通らないときはここへ戻って差分を再レビューする。
- * reviewing のまま残った Run は、保存した打ち切り時間を過ぎ、記録したレビュアーの pid がどれも生きていないときだけ
- * 中断とみなして再実行する。
+ * The first round needs a request (`.tmp/review-loop/<run>/1.request.md` by default). From the second round on,
+ * the reviewers get the diff since the previous snapshot and the previous dispositions. Multiple reviewers run in
+ * parallel on the same prompt, and their findings are merged into one list.
+ * If even one fails, the phase becomes review_failed and the loop stops (it does not rerun by itself on an
+ * ambiguous failure). Rerunning the same command reuses the results of reviewers that succeeded with the same
+ * tree, model and effort, and runs only those that failed.
+ * Only when the requester decides so, `--skip-reviewer <reviewer>` lets that round proceed with the remaining
+ * reviewers.
+ * When agy was stopped by an MCP denial, and only when the requester allows it, `--agy-allow-rule <rule>` adds the
+ * rule to that Run's agy.allowRules and reruns (settings are saved when the Run starts, so adding it to the
+ * settings file has no effect on a Run in progress).
+ * A Run that reached the round limit (max_rounds) is resumed by raising the limit with `--max-rounds <n>`, only
+ * when the requester chooses to continue.
+ * A Run that is ready to finish or awaiting confirmation also comes back here to have the diff reviewed again when
+ * the working tree changed after the review and finish-run does not pass.
+ * A Run left in reviewing is taken as interrupted and rerun only when the saved time limit has passed and none of
+ * the recorded reviewer pids is alive.
  *
- * レビュアーに渡す文面（雛形・perform-code-review の本文）と JSON スキーマはビルド時にこのファイルへ埋め込む。
- * スキーマは CLI にパスで渡す必要があるので、Run のディレクトリに書き出してから使う。
+ * The texts passed to the reviewers (the template and the body of perform-code-review) and the JSON schema are
+ * embedded in this file at build time.
+ * The schema has to be passed to the CLIs as a path, so it is written to the Run's directory before use.
  */
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -82,8 +90,9 @@ const usage = (): string =>
 	`Usage: ${scriptCommand('request-review')} [--run <run-id>] [--request <${t('依頼書のパス', 'path to the review request')}>] [--model <model>] [--effort <none|minimal|low|medium|high|xhigh>] [--agy-model <model>] [--agy-effort <low|medium|high|xhigh|max>] [--agy-allow-rule <mcp(${t('サーバー/ツール', 'server/tool')})>[,...]] [--skip-reviewer <${REVIEWER_IDS.join('|')}>[,...]] [--timeout-minutes <n>] [--max-rounds <n>]`;
 
 /**
- * レビューを依頼できる工程。review_failed は同じラウンドのやり直し。ready_to_finish / awaiting_confirmation は、
- * レビュー後に作業ツリーが変わって finish-run が通らないときの再レビュー（ここから戻れないと Run が詰まる）。
+ * Phases from which a review can be requested. review_failed redoes the same round. ready_to_finish /
+ * awaiting_confirmation are for a new review when the working tree changed after the review and finish-run does
+ * not pass (without a way back from here, the Run would be stuck).
  */
 export const REVIEWABLE_PHASES: ReadonlySet<RunPhase> = new Set<RunPhase>([
 	'implementing',
@@ -93,7 +102,10 @@ export const REVIEWABLE_PHASES: ReadonlySet<RunPhase> = new Set<RunPhase>([
 	'awaiting_confirmation',
 ]);
 
-/** pid が生きているか（signal 0）。打ち切り時間を過ぎていてもレビュアーが動いていれば中断とはみなさない */
+/**
+ * Whether the pid is alive (signal 0). Even past the time limit, a Run is not taken as interrupted while a
+ * reviewer is running
+ */
 export const isProcessAlive = (pid: number): boolean => {
 	try {
 		process.kill(pid, 0);
@@ -113,9 +125,11 @@ const alivePids = (
 	);
 
 /**
- * reviewing のまま残った Run を、script が途中で死んだ（起動失敗・強制終了）とみなして再実行してよいか。
- * 打ち切り時間は実行時に state へ保存した値を見る（CLI の上書きを設定値で判定すると、動いている
- * レビューを中断済みと誤判定して同じラウンドを二重に起動する）。記録した pid のどれかが生きていれば待つ。
+ * Whether a Run left in reviewing may be rerun on the assumption that the script died midway (failed startup,
+ * forced termination).
+ * The time limit is the value saved in state at execution time (judging a CLI override by the configured value
+ * would mistake a running review for an interrupted one and start the same round twice). If any of the recorded
+ * pids is alive, it waits.
  */
 export const isStaleReviewing = (
 	state: RunState,
@@ -131,8 +145,9 @@ const minutesSince = (iso: string, now: Date): number =>
 	Math.max(0, Math.round((now.getTime() - Date.parse(iso)) / 60_000));
 
 /**
- * レビューを依頼してよいか。上限の延長（--max-rounds）・工程・ラウンドの上限を確かめ、依頼するラウンドと、上限を延ばした
- * state を返す。依頼できないときは理由を返す（max_rounds の Run は、依頼者が続行を選んだときの --max-rounds でだけ再開する）。
+ * Whether a review may be requested. Checks the raised limit (--max-rounds), the phase and the round limit, and
+ * returns the round to request and the state with the raised limit. Returns the reason when it cannot be requested
+ * (a max_rounds Run resumes only with --max-rounds, when the requester chose to continue).
  */
 export const checkReviewRequest = (input: {
 	state: RunState;
@@ -216,7 +231,7 @@ const readRunText = async (
 	return text;
 };
 
-/** 前回ラウンドの所見と対応表を、レビュアーに渡す形に突き合わせる */
+/** Matches the previous round's findings with their dispositions, in the form passed to the reviewers */
 export const loadPreviousRound = async (
 	workDir: string,
 	runId: string,
@@ -275,7 +290,10 @@ const fileExists = async (path: string): Promise<boolean> => {
 	}
 };
 
-/** そのラウンドで動かすレビュアー。--skip-reviewer は設定にあるレビュアーだけを、全員は外せない */
+/**
+ * Reviewers to run in that round. --skip-reviewer accepts only reviewers in the settings, and cannot leave out all
+ * of them
+ */
 export const resolveRoundReviewers = (
 	configured: readonly ReviewerId[],
 	skipped: readonly ReviewerId[],
@@ -302,8 +320,9 @@ export const resolveRoundReviewers = (
 };
 
 /**
- * `--agy-allow-rule` のルールを、その Run の agy.allowRules に足す（重複は足さない）。state に保存するので、残りのラウンドにも効く。
- * agy がレビュアーでない Run では、付け間違いとして拒否する
+ * Adds the rules of `--agy-allow-rule` to that Run's agy.allowRules (duplicates are not added). They are saved in
+ * state, so they also apply to the remaining rounds.
+ * In a Run where agy is not a reviewer, this is rejected as a mistake.
  */
 export const addAgyAllowRules = (
 	state: RunState,
@@ -328,7 +347,7 @@ export const addAgyAllowRules = (
 	};
 };
 
-/** 前に成功した結果を使い回してよいか（同じツリー・同じ範囲・同じモデルと effort） */
+/** Whether an earlier successful result may be reused (same tree, same scope, same model and effort) */
 export const isReusableRun = (
 	run: ReviewerRun,
 	expected: Pick<ReviewerRun, 'reviewer' | 'tree' | 'previousTree' | 'model' | 'effort'>,
@@ -372,7 +391,7 @@ const renderLog = (attempt: ReviewerAttempt, elapsedSeconds: number): string =>
 		'',
 	].join('\n');
 
-/** Run ごとの上書き（--model など）を重ねた、このラウンドのレビュアーの設定 */
+/** Reviewer settings for this round, with the overrides for the Run (--model and so on) applied */
 const roundReviewerConfig = (
 	config: ReviewLoopConfig,
 	values: ReadonlyMap<string, string>,
@@ -528,7 +547,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	}
 	const pending = reviewerIds.filter((id) => !reused.has(id));
 
-	// 打ち切り時間は state に保存してから使う（再実行の判定が同じ値を見るため）
+	// Save the time limit in state before using it (so that the rerun check sees the same value)
 	state = await writeRunState(
 		{
 			...state,
@@ -539,7 +558,8 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		},
 		workDir,
 	);
-	// 並列のレビュアーが pid を書くとき、互いの書き込みを古い state で上書きしないよう 1 本に並べる
+	// Serialise the writes so that parallel reviewers recording their pids do not overwrite each other with an older
+	// state
 	let stateWrites: Promise<unknown> = Promise.resolve();
 	const updateState = (update: (current: typeof state) => typeof state) => {
 		const next = stateWrites.then(async () => {
@@ -549,7 +569,8 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		return next;
 	};
 
-	// reviewing を書いた後の失敗は、必ず review_failed にして止める（reviewing が残ると再実行も Stop フックも詰まる）
+	// Any failure after writing reviewing must end in review_failed (a leftover reviewing would block both reruns and
+	// the Stop hook)
 	const fail = async (message: string): Promise<never> => {
 		await stateWrites;
 		await writeRunState(
@@ -651,7 +672,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 				elapsedSeconds,
 				output: attempt.outcome.output,
 			};
-			// 他のレビュアーが失敗しても、再実行で使い回せるよう先に保存する
+			// Save first, so that a rerun can reuse it even if another reviewer fails
 			await writeJson(runFilePath(workDir, state.runId, outputName(id)), run);
 			if (logError !== null) console.log(t(
 				`注意: ${REVIEWER_LABELS[id]} の${logError}`,
@@ -676,7 +697,8 @@ export const main = async (args: readonly string[]): Promise<void> => {
 			].join('\n'),
 		);
 	}
-	// レビュー中に作業ツリーが変わったら、所見がどの内容に対するものか分からない（レビュアーが書き換えた場合も含む）
+	// If the working tree changed during the review, it is unclear which contents the findings refer to (including
+	// when a reviewer rewrote it)
 	if ((await snapshotWorkingTree(git)) !== tree) {
 		return fail(
 			t(

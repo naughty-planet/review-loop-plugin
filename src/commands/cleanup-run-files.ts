@@ -1,10 +1,11 @@
 /**
- * Run の作業用ファイル（`.tmp/review-loop/<run>/`）を消す。証跡として残すのが既定で、依頼されたときだけ使う。
+ * Deletes a Run's working files (`.tmp/review-loop/<run>/`). They are kept as evidence by default; use this only
+ * when asked to.
  *
  *   bun dist/cleanup-run-files.mjs --run <run-id>
  *
- * 進行中の Run は消さない（Stop フックと次の工程が状態ファイルを読むため）。終わった Run（done / aborted）か、
- * 状態ファイルが無い・読めないディレクトリだけを消す。
+ * A Run in progress is not deleted (the Stop hook and the next phase read its state file). Only finished Runs
+ * (done / aborted) and directories whose state file is missing or unreadable are deleted.
  */
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,12 +24,12 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const usage = `Usage: ${scriptCommand('cleanup-run-files')} --run <run-id>`;
 	const { values } = parseFlags(args, { valueFlags: ['--run'], usage });
 	const runId = values.get('--run');
-	// Run ID の形に限ることで、作業用ディレクトリの外や別のファイルを消させない
+	// Restricting it to the Run ID form prevents deleting anything outside the working directory or other files
 	if (runId === undefined || !RUN_ID_PATTERN.test(runId)) {
 		throw new Error(usage);
 	}
 	const { workDir } = await resolveWorkspace();
-	// 状態ファイルが無い・壊れている Run の残骸は消してよい
+	// Leftovers of a Run whose state file is missing or broken may be deleted
 	const state = await readRunState(runId, workDir).catch(() => null);
 	if (state !== null) setLanguage(state.config.language);
 	if (state !== null && !TERMINAL_PHASES.has(state.phase)) {

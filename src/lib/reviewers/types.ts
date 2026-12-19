@@ -1,7 +1,8 @@
 /**
- * レビュアー（Codex・agy）の共通の形。request-review は依頼文を 1 回だけ組み立て、有効なレビュアーに同じ依頼文を渡して
- * 並列に動かす。各レビュアーは CLI を起動し、最終応答を ReviewerOutputSchema の形で返すか、失敗の理由を返す
- * （投げない。1 人の失敗で他のレビュアーの結果を失わないため）。ログは request-review がまとめて書く。
+ * Shape shared by the reviewers (Codex, agy). request-review builds the prompt once, passes the same prompt to
+ * every enabled reviewer and runs them in parallel. Each reviewer starts its CLI and returns either the final
+ * response in the shape of ReviewerOutputSchema or the reason it failed (it does not throw, so that one reviewer's
+ * failure does not lose the others' results). request-review writes all the logs.
  */
 import type { AgyConfig, ReviewerId } from '../config';
 import type { ProcessResult } from '../process';
@@ -11,33 +12,33 @@ import type { ReviewerOutput } from '../review-result';
 export type ReviewerInvocation = {
 	repoRoot: string;
 	git: RunGit;
-	/** レビュー対象のスナップショット */
+	/** Snapshot under review */
 	tree: string;
 	prompt: string;
-	/** 依頼文を保存したファイルの表示用パス（ログに依頼文の全文を載せない代わり） */
+	/** Display path of the file holding the prompt (so that the full prompt need not go in the log) */
 	promptDisplayPath: string;
-	/** 最終応答の JSON スキーマのファイル */
+	/** File with the JSON schema of the final response */
 	schemaPath: string;
-	/** Run の作業用ディレクトリの中で、このレビュアーが使ってよいファイルの接頭辞（`<run dir>/<round>.<reviewer>`） */
+	/** Prefix of the files this reviewer may use in the Run's working directory (`<run dir>/<round>.<reviewer>`) */
 	filePrefix: string;
 	model: string | null;
 	effort: string | null;
 	timeoutMinutes: number;
 	/**
-	 * レビュー用のコピーで動くレビュアー（agy）に、その回だけ許可するもの。サンドボックスに見せる場所（設定の agy.readPaths・agy.linkPaths）と、
-	 * MCP の許可ルール（agy.allowRules）
+	 * What a reviewer running in a review copy (agy) is allowed for that run only: the locations shown to the sandbox
+	 * (agy.readPaths and agy.linkPaths in the settings) and the MCP allow rules (agy.allowRules)
 	 */
 	agy: Pick<AgyConfig, 'readPaths' | 'linkPaths' | 'allowRules'>;
-	/** 起動直後に pid を受け取る（状態ファイルに記録する） */
+	/** Receives the pid right after startup (recorded in the state file) */
 	onSpawn: (pid: number) => Promise<void>;
 };
 
 export type ReviewerAttempt = {
-	/** ログの先頭に書くコマンド行（依頼文の全文は含めない） */
+	/** Command line written at the top of the log (without the full prompt) */
 	commandLine: string;
-	/** 起動できなかったときは null */
+	/** null when it could not be started */
 	process: ProcessResult | null;
-	/** ログに添える補足（拒否された操作など） */
+	/** Extra notes for the log (denied operations and so on) */
 	notes: string[];
 	outcome:
 		| { ok: true; output: ReviewerOutput }

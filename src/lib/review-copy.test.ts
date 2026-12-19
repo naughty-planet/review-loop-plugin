@@ -23,7 +23,7 @@ describe('createReviewCopy', () => {
 		await rm(repo, { recursive: true, force: true });
 	});
 
-	test('スナップショットの内容（変更・追加・削除）を展開し、コピーでの書き換え・git の操作は元のリポジトリに届かず、後片付けで消える', async () => {
+	test('expands the snapshot (changes, additions, deletions), keeps edits and git operations in the copy away from the original repository, and disappears on cleanup', async () => {
 		await writeFile(join(repo, 'a.txt'), 'changed\n');
 		await writeFile(join(repo, 'new.txt'), 'new\n');
 		await rm(join(repo, 'gone.txt'));
@@ -36,13 +36,13 @@ describe('createReviewCopy', () => {
 		expect(await readFile(join(copy.dir, 'a.txt'), 'utf8')).toBe('changed\n');
 		expect(await readFile(join(copy.dir, 'new.txt'), 'utf8')).toBe('new\n');
 		await expect(access(join(copy.dir, 'gone.txt'))).rejects.toThrow();
-		// 依頼文のコマンド（HEAD との差分）がそのまま通る
+		// The command in the prompt (diff from HEAD) works as is
 		const diff = await runGitOrThrow(copyGit, ['diff', '--name-status', 'HEAD', tree]);
 		expect(diff).toContain('D\tgone.txt');
 		expect(diff).toContain('A\tnew.txt');
 		expect(await runGitOrThrow(copyGit, ['remote'])).toBe('');
 
-		// レビュアーがしそうな書き込み（ファイル・ブランチ・stash・設定）
+		// Writes a reviewer might make (files, branches, stashes, configuration)
 		await writeFile(join(copy.dir, 'a.txt'), 'by reviewer\n');
 		await runGitOrThrow(copyGit, ['branch', 'by-reviewer']);
 		await runGitOrThrow(copyGit, ['stash', '-u']);
@@ -55,7 +55,7 @@ describe('createReviewCopy', () => {
 		await expect(access(copy.dir)).rejects.toThrow();
 	});
 
-	test('後片付けはコピーに置いたリンクをたどらず、リンク先（元の node_modules など）を消さない', async () => {
+	test('cleanup does not follow links placed in the copy and does not delete their targets (the original node_modules and so on)', async () => {
 		const deps = join(repo, 'deps-outside');
 		await mkdir(deps, { recursive: true });
 		await writeFile(join(deps, 'keep.txt'), 'keep\n');

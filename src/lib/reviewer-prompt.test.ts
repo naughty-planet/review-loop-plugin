@@ -38,7 +38,7 @@ const base = {
 };
 
 describe('buildReviewerPrompt', () => {
-	test('1 回目は全体の差分コマンドと依頼書・レビュアーの手順の本文を含み、差し込み先を残さない', () => {
+	test('the first round contains the full diff command, the request and the body of the reviewer procedure, with no placeholders left', () => {
 		const prompt = buildReviewerPrompt(template, {
 			...base,
 			round: 1,
@@ -50,7 +50,7 @@ describe('buildReviewerPrompt', () => {
 		expect(prompt).not.toContain('fixes made in response to the previous findings');
 		expect(prompt).toContain('# レビュー依頼: X');
 		expect(prompt).toContain('# Perform Code Review');
-		// ファイルのパスを読ませず、本文を埋め込む（frontmatter は除く）
+		// The body is embedded instead of a file path to read (without frontmatter)
 		expect(prompt).not.toContain('SKILL.md');
 		expect(prompt).not.toContain('description:');
 		expect(prompt).toContain('- Convention files: `AGENTS.md`.');
@@ -59,7 +59,7 @@ describe('buildReviewerPrompt', () => {
 		expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
 	});
 
-	test('所見を書く言語を設定に合わせる', () => {
+	test('matches the language for writing findings to the settings', () => {
 		const render = (language: 'ja' | 'en') =>
 			buildReviewerPrompt(template, {
 				...base,
@@ -73,7 +73,7 @@ describe('buildReviewerPrompt', () => {
 		expect(render('en')).not.toContain('in Japanese');
 	});
 
-	test('2 回目以降は前回のツリーからの差分と対応表を含む', () => {
+	test('from the second round on, contains the diff from the previous tree and the dispositions', () => {
 		const previousRound: PreviousRoundEntry[] = [
 			{ finding, disposition: 'rejected', note: '呼び出し元で検証済み' },
 			{
@@ -99,13 +99,13 @@ describe('buildReviewerPrompt', () => {
 		expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
 	});
 
-	test('雛形に値の無い差し込み先が残っていれば失敗する', () => {
+	test('fails when a placeholder without a value remains in the template', () => {
 		expect(() =>
 			interpolateTemplate('a {{MISSING}} b', { OTHER: 'x' }),
 		).toThrow('{{MISSING}}');
 	});
 
-	test('差し込んだ値の中の {{X}} は置き換えない', () => {
+	test('does not replace {{X}} inside inserted values', () => {
 		expect(interpolateTemplate('{{A}}', { A: '{{B}}', B: 'x' })).toBe(
 			'{{B}}',
 		);
@@ -113,7 +113,7 @@ describe('buildReviewerPrompt', () => {
 });
 
 describe('renderProjectSection', () => {
-	test('規約ファイルとコマンドが無ければ、既存のコードと規約に従うよう書く', () => {
+	test('without convention files and commands, says to follow the existing code and conventions', () => {
 		const text = renderProjectSection({
 			conventionFiles: [],
 			lintCommand: null,
@@ -125,7 +125,7 @@ describe('renderProjectSection', () => {
 });
 
 describe('stripFrontmatter', () => {
-	test('先頭の frontmatter だけを除く', () => {
+	test('removes only the leading frontmatter', () => {
 		expect(stripFrontmatter('---\nname: a\n---\n# 本文\n---\n')).toBe(
 			'# 本文\n---',
 		);

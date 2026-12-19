@@ -73,8 +73,8 @@ const approve: ReviewerOutput = {
 	unverified: ['E2E'],
 };
 
-describe('mergeReviewerRuns（レビュアー 1 人）', () => {
-	test('所見にラウンド付きの連番 ID を振り、保存形式の検証を通る', () => {
+describe('mergeReviewerRuns (one reviewer)', () => {
+	test('gives findings consecutive IDs with the round and passes validation of the saved form', () => {
 		const result = mergeReviewerRuns([reviewerRun('codex', output)], meta);
 		expect(result.findings.map((finding) => finding.id)).toEqual([
 			'R2-1',
@@ -88,7 +88,7 @@ describe('mergeReviewerRuns（レビュアー 1 人）', () => {
 		});
 	});
 
-	test('一覧には ID・対象・根拠の出所・未確認の欄が出る', () => {
+	test('shows the ID, target, source of evidence and unverified items in the list', () => {
 		const text = renderReviewResult(
 			mergeReviewerRuns([reviewerRun('codex', output)], meta),
 		);
@@ -99,11 +99,11 @@ describe('mergeReviewerRuns（レビュアー 1 人）', () => {
 		expect(text).toContain('- 推奨: なし');
 		expect(text).toContain('- npm test: 3 pass');
 		expect(text).toContain('### Codex が確認できなかったこと\n- なし');
-		// 1 人なら所見にレビュアー名を付けない
+		// With one reviewer, findings do not carry the reviewer name
 		expect(text).not.toContain('null を扱っていない（Codex）');
 	});
 
-	test('レビュアーが Codex だけだった頃の結果（reviewer・reviews 無し）も読める', () => {
+	test('also reads results from when Codex was the only reviewer (no reviewer or reviews)', () => {
 		const { reviews: _, ...legacy } = mergeReviewerRuns(
 			[reviewerRun('codex', output)],
 			meta,
@@ -125,7 +125,7 @@ describe('mergeReviewerRuns（レビュアー 1 人）', () => {
 	});
 });
 
-describe('mergeReviewerRuns（レビュアー 2 人）', () => {
+describe('mergeReviewerRuns (two reviewers)', () => {
 	const agyOutput: ReviewerOutput = {
 		...approve,
 		verdict: 'needs_attention',
@@ -135,7 +135,7 @@ describe('mergeReviewerRuns（レビュアー 2 人）', () => {
 		],
 	};
 
-	test('設定の順に通し番号を振り、所見にレビュアーを付け、1 人でも needs_attention なら needs_attention', () => {
+	test('numbers findings in the order of the settings, attaches the reviewer, and gives needs_attention if even one says needs_attention', () => {
 		const result = mergeReviewerRuns(
 			[reviewerRun('codex', output), reviewerRun('agy', agyOutput)],
 			meta,
@@ -159,7 +159,7 @@ describe('mergeReviewerRuns（レビュアー 2 人）', () => {
 		).toBe('approve');
 	});
 
-	test('別のレビュアーが同じファイルのほぼ同じ行に出した所見に「同じ箇所」の目印を付ける', () => {
+	test('marks findings by another reviewer on almost the same lines of the same file as the same place', () => {
 		const result = mergeReviewerRuns(
 			[reviewerRun('codex', output), reviewerRun('agy', agyOutput)],
 			meta,
@@ -168,9 +168,9 @@ describe('mergeReviewerRuns（レビュアー 2 人）', () => {
 		expect(
 			findOverlappingFindings(first!, result.findings).map((f) => f.id),
 		).toEqual(['R2-3']);
-		// 同じレビュアーの所見同士・別のファイルには付けない
+		// Findings by the same reviewer and findings on other files are not marked
 		expect(findOverlappingFindings(second!, result.findings)).toEqual([]);
-		// 0（ファイル全体）への所見と、開始行が離れた広い範囲の所見には付けない
+		// Findings on line 0 (a whole file) and wide-range findings with distant start lines are not marked
 		expect(
 			findOverlappingFindings(
 				{ ...third!, reviewer: 'codex', file: 'src/c.ts', line_start: 5, line_end: 5 },
@@ -191,7 +191,8 @@ describe('mergeReviewerRuns（レビュアー 2 人）', () => {
 	});
 });
 
-// レビュアーに渡す JSON スキーマの形だけを読む（値の意味は review-result.ts が正）
+// Reads only the shape of the JSON schema passed to the reviewers (review-result.ts is the authority on what the
+// values mean)
 const JsonSchemaShape = v.object({
 	required: v.array(v.string()),
 	properties: v.object({
@@ -208,8 +209,8 @@ const JsonSchemaShape = v.object({
 	}),
 });
 
-describe('レビュアーの最終応答の検証', () => {
-	test('JSON スキーマ（レビュアーに渡す形）と Valibot の列挙・必須項目が一致する', async () => {
+describe('validation of the final response of a reviewer', () => {
+	test('the enums and required keys of the JSON schema (the shape given to reviewers) match those of Valibot', async () => {
 		const schema = v.parse(
 			JsonSchemaShape,
 			reviewSchema,
@@ -217,7 +218,8 @@ describe('レビュアーの最終応答の検証', () => {
 		expect([...schema.required].sort()).toEqual(
 			Object.keys(ReviewerOutputSchema.entries).sort(),
 		);
-		// 列挙は Valibot のスキーマ自身の値と比べる（レビュアーに渡す形と、応答を検証する形が同じ値を許す）
+		// Compare the enums with the values in the Valibot schema itself (the shape given to the reviewers and the shape
+		// that validates the response must allow the same values)
 		expect(schema.properties.verdict.enum).toEqual([
 			...ReviewerOutputSchema.entries.verdict.options,
 		]);

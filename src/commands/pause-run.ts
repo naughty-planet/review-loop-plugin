@@ -1,8 +1,8 @@
 /**
- * Run を一時停止する。依頼者へ質問する・判断を仰ぐために LLM がターンを終えたいときに使う。
- * 一時停止中は Stop フックが止めるのを許す。次にどの script が状態を書いても解除される。
+ * Pauses a Run. Used when the LLM wants to end its turn to ask the requester a question or for a decision.
+ * While paused, the Stop hook lets it stop. The pause is cleared when any script next writes the state.
  *
- *   bun dist/pause-run.mjs [--run <run-id>] [--reason "<理由>"]
+ *   bun dist/pause-run.mjs [--run <run-id>] [--reason "<reason>"]
  */
 import {
 	PHASE_LABELS,

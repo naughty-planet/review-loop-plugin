@@ -1,7 +1,7 @@
 import { main } from '../commands/stop-guard';
 import { errorMessage } from '../lib/util';
 
-// フックの不具合でセッションを縛らないよう、失敗しても終了コード 0 で終える
+// Exit with code 0 even on failure, so that a bug in the hook does not hold the session back
 try {
 	await main();
 } catch (error) {

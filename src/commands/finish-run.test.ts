@@ -20,14 +20,14 @@ import {
 import { TEST_GIT_ENV } from '../test-support/fixtures';
 
 describe('validateCommitMessage', () => {
-	test('件名だけ、または件名・空行・本文の形を通す', () => {
+	test('accepts a subject only, or a subject, a blank line and a body', () => {
 		expect(validateCommitMessage('feat(loop): add loop\n')).toEqual([]);
 		expect(validateCommitMessage('fix: x\n\n本文\n')).toEqual([]);
-		// 件名はちょうど 72 文字まで通す
+		// A subject of exactly 72 characters still passes
 		expect(validateCommitMessage('a'.repeat(72))).toEqual([]);
 	});
 
-	test('空の件名・72 文字超・本文との空行無しを個別に挙げる', () => {
+	test('lists an empty subject, more than 72 characters, and no blank line before the body individually', () => {
 		expect(validateCommitMessage('')).toEqual(['件名（1 行目）が空です']);
 		expect(validateCommitMessage('a'.repeat(73))).toEqual([
 			'件名が 72 文字を超えています（73 文字）',
@@ -41,7 +41,7 @@ describe('validateCommitMessage', () => {
 describe('isOnlyOutOfScopeRecordChange', () => {
 	const TODO = 'docs/out-of-scope-todo.md';
 
-	test('範囲外の記録ファイルだけの変更は通し、他が混ざれば通さない。変更無しは対象外', () => {
+	test('accepts changes to the out-of-scope record file only, rejects any others, and does not apply without changes', () => {
 		expect(
 			isOnlyOutOfScopeRecordChange([TODO], TODO),
 		).toBe(true);
@@ -54,11 +54,11 @@ describe('isOnlyOutOfScopeRecordChange', () => {
 });
 
 describe('isAppendOnlyChange', () => {
-	test('レビュー済みの本文を先頭に保った末尾への追記だけを通す', () => {
+	test('accepts only additions at the end that keep the reviewed text at the start', () => {
 		const before = '| OOS-1 | ... |\n';
 		expect(isAppendOnlyChange(before, `${before}| OOS-2 | ... |\n`)).toBe(true);
 		expect(isAppendOnlyChange('', before)).toBe(true);
-		// 変更なし・削除・既存行の書き換え
+		// No change, deletion, and rewriting an existing line
 		expect(isAppendOnlyChange(before, before)).toBe(false);
 		expect(isAppendOnlyChange(before, '')).toBe(false);
 		expect(
@@ -78,7 +78,7 @@ describe('checkFinishable', () => {
 		expect(checkFinishable({ runId, phase, commit, autoCommit })).toBeNull();
 	});
 
-	test('autoCommit=false の Run は、確認待ちを経ずに --commit できない', () => {
+	test('a Run with autoCommit=false cannot --commit without going through the confirmation', () => {
 		expect(
 			checkFinishable({
 				runId,
@@ -104,7 +104,7 @@ describe('checkFinishable', () => {
 
 describe('describePushState', () => {
 	const head = 'c'.repeat(40);
-	test('upstream の有無と HEAD との一致を報告する', () => {
+	test('reports whether there is an upstream and whether it matches HEAD', () => {
 		expect(describePushState({ exitCode: 1, stdout: '' }, head)).toContain(
 			'upstream が未設定',
 		);
@@ -135,7 +135,7 @@ describe('stageReviewedTree', () => {
 		await rm(dir, { recursive: true, force: true });
 	});
 
-	test('レビュー済みのツリーと同じ内容ならステージし、git add -f された無視ファイルが index にあれば止める', async () => {
+	test('stages when the contents equal the reviewed tree, and stops when the index has an ignored file added with git add -f', async () => {
 		await writeFile(join(dir, 'a.txt'), 'two\n');
 		const tree = await snapshotWorkingTree(git);
 		await stageReviewedTree(git, tree);

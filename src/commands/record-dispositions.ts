@@ -1,11 +1,14 @@
 /**
- * 所見への対応表を検証し、次の工程（修正へ戻る / 完了へ進む / ラウンド上限）を決める。
+ * Validates the dispositions of the findings and decides the next phase (back to fixing / on to completion / round
+ * limit).
  *
- *   bun dist/record-dispositions.mjs [--run <run-id>] [--file <対応表のパス>] [--none]
+ *   bun dist/record-dispositions.mjs [--run <run-id>] [--file <path of the dispositions>] [--none]
  *
- * `--none` は所見が 0 件のときだけ使える。out_of_scope の所見は、先に範囲外の記録ファイル（設定の outOfScopeFile）の
- * 一覧へ「review-loop <Run ID> <所見 ID>」の行として追記されていることを確かめる。記録ファイルが無ければ雛形から作る。
- * 検証を通った対応表は、`--file` で別の場所から読んだ場合も標準パスへ保存する（次のラウンドはそこだけを読む）。
+ * `--none` can be used only when there are zero findings. For out_of_scope findings, it checks that a "review-loop
+ * <Run ID> <finding ID>" row has already been added to the list in the out-of-scope record file (outOfScopeFile in
+ * the settings). If the record file is absent, it is created from the template.
+ * Dispositions that pass validation are saved to the standard path even when read from elsewhere with `--file`
+ * (the next round reads only that path).
  */
 import { join } from 'node:path';
 import {
@@ -37,7 +40,7 @@ import { t } from '../lib/i18n';
 const usage = (): string =>
 	`Usage: ${scriptCommand('record-dispositions')} [--run <run-id>] [--file <${t('対応表のパス', 'path to the disposition table')}>] [--none]`;
 
-/** 修正のあとに通すコマンドの案内。設定が無ければ規約ファイルに従わせる */
+/** Guidance on the commands to run after fixing. Without settings, the convention files are to be followed */
 export const describeChecks = (state: RunState): string => {
 	const commands = [state.config.testCommand, state.config.lintCommand].filter(
 		(command): command is string => command !== null,
@@ -171,7 +174,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 		);
 	}
 
-	// 次のラウンドの request-review は標準パスだけを読むので、検証済みの内容をそこへ残す
+	// The next round's request-review reads only the standard path, so leave the validated contents there
 	await writeJson(runFilePath(workDir, state.runId, dispositionsName), dispositions);
 	const nextPhase = decideNextPhase({
 		items: dispositions.items,

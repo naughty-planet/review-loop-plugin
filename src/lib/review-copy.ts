@@ -1,14 +1,19 @@
 /**
- * レビュー用の使い捨てのコピー。読み取り専用のモードを持たないレビュアー（agy）は、利用者のリポジトリではなく
- * ここで動かす。`git clone --shared --no-checkout` で一時ディレクトリに独立したリポジトリを作り、HEAD を元の
- * リポジトリの HEAD と同じコミットに置き、レビュー対象のスナップショット（ツリー オブジェクト）を index と作業ツリーに展開する。
+ * Throwaway copy for reviews. A reviewer without a read-only mode (agy) runs here instead of in the user's
+ * repository.
+ * `git clone --shared --no-checkout` creates an independent repository in a temporary directory, HEAD is set to
+ * the same commit as the original repository's HEAD, and the snapshot under review (a tree object) is expanded
+ * into the index and the working tree.
  *
- * - オブジェクトは元のリポジトリを alternates で読むだけなので、コピーは速く、依頼文の `git diff HEAD <ツリー>` などがそのまま通る。
- * - ブランチ・タグ・stash・設定はコピー側の独自のものなので、レビュアーが `git branch` や `git stash`、`git config` を
- *   実行しても利用者のリポジトリには届かない（`git worktree` は .git を共有するので届いてしまう。2026-12-03 実測）。
- * - 元のリポジトリを指す remote は消し、うっかり push できないようにする。
- * - 利用者の git フックは動かさない。.gitignore で無視されたファイル（node_modules など）はスナップショットに無いので、コピーにも無い
- *   （agy は設定の agy.linkPaths で、元のリポジトリから複製できる。reviewers/agy.ts）。
+ * - Objects are only read from the original repository through alternates, so copying is fast, and
+ *   `git diff HEAD <tree>` and similar commands in the prompt work as they are.
+ * - Branches, tags, stashes and configuration belong to the copy, so `git branch`, `git stash` or `git config` run
+ *   by a reviewer does not reach the user's repository (`git worktree` shares .git, so there they would; measured
+ *   on 2026-12-03).
+ * - The remote pointing to the original repository is removed so that nothing is pushed by accident.
+ * - The user's git hooks do not run. Files ignored by .gitignore (node_modules and so on) are not in the snapshot
+ *   and therefore not in the copy (for agy, the agy.linkPaths setting can replicate them from the original
+ *   repository; see reviewers/agy.ts).
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,13 +22,13 @@ import { createGitRunner, type RunGit, revParse, runGitOrThrow } from './git';
 
 export type ReviewCopy = {
 	dir: string;
-	/** 一時ディレクトリを消す。失敗しても投げない（後片付けでレビューの結果を失わない） */
+	/** Removes the temporary directory. Does not throw on failure (cleanup must not lose the review result) */
 	remove: () => Promise<void>;
 };
 
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'];
 
-/** 一時ディレクトリの名前の接頭辞（script が途中で死んで残ったものを見分けるため） */
+/** Prefix of the temporary directory name (to recognise leftovers from a script that died midway) */
 export const REVIEW_COPY_PREFIX = 'review-loop-copy-';
 
 export const createReviewCopy = async (

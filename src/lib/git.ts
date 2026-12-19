@@ -1,11 +1,12 @@
 /**
- * git の実行と、レビュー対象をラウンドごとに固定するためのツリー スナップショット。
+ * Running git, and the tree snapshots that pin down what is reviewed in each round.
  *
- * 一時 index に `read-tree HEAD` → `add -A` → `write-tree` して、未追跡ファイルを含む作業ツリーの内容を
- * ツリー オブジェクトとして記録する。本物の index（ステージ状態）は触らない。「2 回目以降は差分のみ」は
- * `git diff <前回のツリー> <今回のツリー>` で切り出す。ステージ状態で境界を表す案は、新規ファイルが
- * `git diff` に出ず、途中の `git add` で境界が消えるので採らない。
- * ツリー オブジェクトはどこからも参照されないので、git gc の猶予（既定 2 週間）を過ぎると消え得る。
+ * In a temporary index, `read-tree HEAD` → `add -A` → `write-tree` records the working tree, including untracked
+ * files, as a tree object. The real index (what is staged) is not touched. "Only the diff from the second round
+ * on" is cut out with `git diff <previous tree> <current tree>`. Marking the boundary with the staging state was
+ * rejected because new files do not appear in `git diff` and a `git add` midway erases the boundary.
+ * Nothing references the tree objects, so they may disappear once git gc's grace period (two weeks by default) has
+ * passed.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,8 +15,9 @@ import { runProcess } from './process';
 import { t } from './i18n';
 
 /**
- * 呼び出し元（git のフックなど）から受け継ぐと、cwd ではなく別のリポジトリ・index を操作してしまう環境変数。
- * cwd のリポジトリを操作するときはこれらを外す（githooks(5) の DESCRIPTION と同じ手順）。
+ * Environment variables that, when inherited from the caller (a git hook, for example), would make git operate on
+ * another repository or index instead of the one in cwd.
+ * They are removed when operating on the repository in cwd (the same procedure as DESCRIPTION in githooks(5)).
  */
 const GIT_LOCAL_ENV_VARS = new Set([
 	'GIT_ALTERNATE_OBJECT_DIRECTORIES',
@@ -35,7 +37,7 @@ const GIT_LOCAL_ENV_VARS = new Set([
 	'GIT_COMMON_DIR',
 ]);
 
-/** env から GIT_LOCAL_ENV_VARS を除き、git が cwd からリポジトリを探すようにする */
+/** Removes GIT_LOCAL_ENV_VARS from env so that git looks for the repository from cwd */
 export const withoutGitLocalEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
 	Object.fromEntries(
 		Object.entries(env).filter(([name]) => !GIT_LOCAL_ENV_VARS.has(name)),
@@ -51,7 +53,10 @@ export type RunGit = (
 	env?: Record<string, string>,
 ) => Promise<GitCommandResult>;
 
-/** cwd のリポジトリで git を実行する。呼び出し元の GIT_DIR 等は外し、呼び出しごとの env を重ねる */
+/**
+ * Runs git on the repository in cwd. Drops the caller's GIT_DIR and the like, then layers the env given for each
+ * call
+ */
 export const createGitRunner =
 	(cwd: string, baseEnv: Record<string, string> = {}): RunGit =>
 	async (args, env = {}) => {
@@ -59,7 +64,7 @@ export const createGitRunner =
 			cwd,
 			env: { ...withoutGitLocalEnv(process.env), ...baseEnv, ...env },
 		});
-		// シグナルで終わったときは失敗として扱う
+		// Treat termination by a signal as a failure
 		return {
 			exitCode: result.exitCode ?? 1,
 			stdout: result.stdout,
@@ -84,18 +89,18 @@ export const runGitOrThrow = async (
 	return result.stdout;
 };
 
-/** cwd を含む作業ツリーのルート。git リポジトリの外なら null */
+/** Root of the working tree containing cwd, or null outside a git repository */
 export const findRepoRoot = async (cwd: string): Promise<string | null> => {
 	try {
 		const result = await createGitRunner(cwd)(['rev-parse', '--show-toplevel']);
 		return result.exitCode === 0 ? result.stdout.trim() : null;
 	} catch {
-		// cwd が存在しないなど、git を起動できない
+		// git cannot be started, for example because cwd does not exist
 		return null;
 	}
 };
 
-/** 作業ツリー（未追跡ファイル含む。.gitignore は尊重）のツリー オブジェクト名を返す */
+/** Returns the tree object name of the working tree (including untracked files; .gitignore is respected) */
 export const snapshotWorkingTree = async (git: RunGit): Promise<string> => {
 	const dir = await mkdtemp(join(tmpdir(), 'review-loop-index-'));
 	const env = { GIT_INDEX_FILE: join(dir, 'index') };
@@ -139,7 +144,7 @@ export const getStatusShort = async (git: RunGit): Promise<string> =>
 		await runGitOrThrow(git, ['status', '--short', '--untracked-files=all'])
 	).trimEnd();
 
-/** from → to で変わったパス（リポジトリルートからの相対）。-z で日本語パスも引用符なしで受け取る */
+/** Paths changed between from and to (relative to the repository root). -z returns non-ASCII paths without quoting */
 export const listChangedPaths = async (
 	git: RunGit,
 	from: string,
@@ -158,11 +163,17 @@ export const listChangedPaths = async (
 		.split('\0')
 		.filter((path) => path !== '');
 
-/** 本物の index の内容をツリー オブジェクトにする（コミット直前に、レビュー済みのツリーと突き合わせる） */
+/**
+ * Turns the contents of the real index into a tree object (compared with the reviewed tree right before
+ * committing)
+ */
 export const writeIndexTree = async (git: RunGit): Promise<string> =>
 	(await runGitOrThrow(git, ['write-tree'])).trim();
 
-/** ツリー内のファイルの内容。そのパスが無ければ null（git は exit 128 で「Not a valid object name」を返す） */
+/**
+ * Contents of a file in the tree, or null if the path is not there (git exits with 128 and "Not a valid object
+ * name")
+ */
 export const readTreeFile = async (
 	git: RunGit,
 	tree: string,
@@ -179,7 +190,7 @@ export const readTreeFile = async (
 	);
 };
 
-/** パスが .gitignore で無視されるか（作業用ファイルがスナップショットとコミットに入らないことの確認に使う） */
+/** Whether a path is ignored by .gitignore (used to check that working files do not get into snapshots and commits) */
 export const isIgnored = async (git: RunGit, path: string): Promise<boolean> => {
 	const result = await git(['check-ignore', '-q', '--no-index', path]);
 	if (result.exitCode === 0) return true;

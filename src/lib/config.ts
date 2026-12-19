@@ -1,8 +1,8 @@
 /**
- * review-loop の設定。プラグイン本体はプラグインのキャッシュに置かれて書き換えられないので、
- * プロジェクトごとの値はリポジトリの `.claude/review-loop.json` に置く（無ければ既定値）。
- * Run の開始時に、設定ファイル → start-run の引数の順に重ねて検証し、Run の状態ファイルに保存する
- * （途中で設定ファイルを書き換えても、進行中の Run の挙動は変わらない）。
+ * review-loop settings. The plugin itself lives in the plugin cache and cannot be edited there, so per-project
+ * values go in `.claude/review-loop.json` in the repository (defaults apply when it is absent).
+ * When a Run starts, the settings file and then the start-run arguments are layered on the defaults, validated,
+ * and saved in the Run's state file (editing the settings file midway does not change a Run in progress).
  */
 import { join } from 'node:path';
 import * as v from 'valibot';
@@ -10,14 +10,17 @@ import { readTextIfExists } from './fs';
 import { DEFAULT_LANGUAGE, LANGUAGES, type Language, localizedRecord, t } from './i18n';
 import { errorMessage, formatIssues } from './util';
 
-/** リポジトリルートからの相対パス */
+/** Path relative to the repository root */
 export const PROJECT_CONFIG_PATH = '.claude/review-loop.json';
 
-/** レビュアー。名前は呼び出す CLI（agy は Gemini 以外のモデルでも動くので、モデル名ではなく CLI 名にする） */
+/**
+ * Reviewers, named after the CLI that is called (agy can run models other than Gemini, so the name is the CLI, not
+ * the model)
+ */
 export const REVIEWER_IDS = ['codex', 'agy'] as const;
 export type ReviewerId = (typeof REVIEWER_IDS)[number];
 
-/** Codex の推論の強さ（`model_reasoning_effort`） */
+/** Codex reasoning effort (`model_reasoning_effort`) */
 export const REASONING_EFFORTS = [
 	'none',
 	'minimal',
@@ -28,24 +31,24 @@ export const REASONING_EFFORTS = [
 ] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
-/** agy（Antigravity CLI）の `--effort` */
+/** `--effort` of agy (Antigravity CLI) */
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type AgyEffort = (typeof AGY_EFFORTS)[number];
 
-/** 依頼文や出力に書く言語の名前 */
+/** Names of the languages used in prompts and output */
 export const LANGUAGE_LABELS = localizedRecord<Language>(
 	{ ja: '日本語', en: '英語（English）' },
 	{ ja: 'Japanese', en: 'English' },
 );
 
-/** conventionFiles が null のとき、リポジトリにあれば規約として読ませるファイル */
+/** Files the reviewers read as conventions, if they exist in the repository, when conventionFiles is null */
 export const DEFAULT_CONVENTION_FILES = [
 	'AGENTS.md',
 	'CLAUDE.md',
 	'.claude/CLAUDE.md',
 ] as const;
 
-/** リポジトリ内の相対パス（絶対パスと `..` を含むパスは拒否する） */
+/** Relative path inside the repository (absolute paths and paths containing `..` are rejected) */
 const RepoRelativePathSchema = v.pipe(
 	v.string(),
 	v.minLength(1),
@@ -60,7 +63,10 @@ const RepoRelativePathSchema = v.pipe(
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1));
 
-/** agy のサンドボックスに読ませる場所。チームで設定ファイルを共有できるよう `~/` を各自のホームとして受け付ける */
+/**
+ * A location the agy sandbox may read. `~/` is accepted as each person's home so that a team can share the
+ * settings file
+ */
 const AgyReadPathSchema = v.pipe(
 	v.string(),
 	v.check(
@@ -77,7 +83,7 @@ const AgyReadPathSchema = v.pipe(
 	),
 );
 
-/** コピーの中に複製するリポジトリ内の場所。.git は置けない */
+/** A location inside the repository to replicate into the copy. .git is not allowed */
 const AgyLinkPathSchema = v.pipe(
 	RepoRelativePathSchema,
 	v.check(
@@ -86,15 +92,19 @@ const AgyLinkPathSchema = v.pipe(
 	),
 );
 
-/** `mcp(サーバー/ツール)` か `mcp(サーバー/*)`。名前に空白・括弧・`*`・カンマは使えない（カンマは `--agy-allow-rule` の区切り） */
+/**
+ * `mcp(server/tool)` or `mcp(server/*)`. Names cannot contain spaces, parentheses, `*` or commas (a comma
+ * separates rules in `--agy-allow-rule`)
+ */
 export const AGY_ALLOW_RULE_PATTERN = /^mcp\([^\s/()*,]+\/(?:\*|[^\s()*,]+)\)$/;
 
 /**
- * agy へその回だけ渡す許可ルール。MCP のツール単位かサーバー単位だけを受け付ける。
- * command・read_url・write_file などは受け付けない（command の許可はサンドボックスの外での実行にも効き、read_url は
- * サンドボックスの通信の許可に入り、write_file はコピーの外へ書ける。どれも、使い捨てのコピーとサンドボックスで作った
- * 読み取り専用の前提を破れる）。全サーバーを通す `mcp(*)` も受け付けない。
- * agy は読めないルールを黙って無視するので、形はここで確かめる
+ * Allow rules passed to agy for that run only. Only single MCP tools or whole MCP servers are accepted.
+ * command, read_url, write_file and the like are rejected: allowing command also affects execution outside the
+ * sandbox, read_url is added to the sandbox's network permissions, and write_file can write outside the copy. Any
+ * of them could break the read-only premise built from the throwaway copy and the sandbox. `mcp(*)`, which lets
+ * every server through, is rejected too.
+ * agy silently ignores rules it cannot parse, so the form is checked here.
  */
 export const AgyAllowRuleSchema = v.pipe(
 	v.string(),
@@ -109,32 +119,37 @@ export const AgyAllowRuleSchema = v.pipe(
 );
 
 export const CodexConfigSchema = v.strictObject({
-	/** Codex のモデル。null なら `~/.codex/config.toml` の既定 */
+	/** Codex model. null means the default in `~/.codex/config.toml` */
 	model: v.nullable(NonEmptyStringSchema),
-	/** 推論の強さ。null なら Codex の既定 */
+	/** Reasoning effort. null means the Codex default */
 	reasoningEffort: v.nullable(v.picklist(REASONING_EFFORTS)),
 });
 export type CodexConfig = v.InferOutput<typeof CodexConfigSchema>;
 
 export const AgyConfigSchema = v.strictObject({
-	/** agy のモデル（`agy models` の ID）。null なら agy の設定の既定 */
+	/** agy model (an ID from `agy models`). null means the default in the agy settings */
 	model: v.nullable(NonEmptyStringSchema),
-	/** 推論の強さ。null なら agy の既定 */
+	/** Reasoning effort. null means the agy default */
 	effort: v.nullable(v.picklist(AGY_EFFORTS)),
 	/**
-	 * サンドボックスの中のコマンドに読み取り専用で見せる場所（mise などで入れたツールチェーン）。
-	 * agy のサンドボックスは許可していない場所を隠すので、node や bun がホームの下にあると起動できない
+	 * Locations shown read-only to commands inside the sandbox (toolchains installed with mise and the like).
+	 * The agy sandbox hides locations that are not allowed, so node or bun cannot start when they live under the home
+	 * directory.
 	 */
 	readPaths: v.array(AgyReadPathSchema),
 	/**
-	 * レビュー用のコピーの中に、元のリポジトリの同じ場所から複製する場所（node_modules など .gitignore で無視された依存）。
-	 * コピーには Git で管理しているファイルしか無く、サンドボックスはネットワークも使えないので、これが無いとテストを流せない。
-	 * 名前は、リンクで置いていた頃（0.6.0 まで）のまま（状態ファイルに保存されるため）
+	 * Locations replicated into the review copy from the same place in the original repository (dependencies ignored
+	 * by .gitignore, such as node_modules).
+	 * The copy holds only files that Git manages, and the sandbox has no network access, so tests cannot run without
+	 * this.
+	 * The name dates from when these were placed as links (up to 0.6.0); it is kept because it is saved in state
+	 * files.
 	 */
 	linkPaths: v.array(AgyLinkPathSchema),
 	/**
-	 * agy へその回だけ渡す MCP の許可ルール。ヘッドレスの agy は確認を出せず、許可の無い MCP のツールを呼ぶとそこでレビューを打ち切る。
-	 * 利用者自身の agy の設定には書き込まない
+	 * MCP allow rules passed to agy for that run only. Headless agy cannot ask for confirmation, and calling an MCP
+	 * tool that is not allowed ends the review on the spot.
+	 * Nothing is written to the user's own agy settings.
 	 */
 	allowRules: v.array(AgyAllowRuleSchema),
 });
@@ -150,27 +165,39 @@ const ReviewersSchema = v.pipe(
 );
 
 export const ReviewLoopConfigSchema = v.object({
-	/** レビューに使うレビュアー。複数なら同じ依頼文で並列に動かし、所見を 1 つの一覧にまとめる */
+	/**
+	 * Reviewers to use. With more than one, they run in parallel on the same prompt and their findings are merged into
+	 * one list
+	 */
 	reviewers: ReviewersSchema,
 	codex: CodexConfigSchema,
 	agy: AgyConfigSchema,
-	/** 依頼書・所見・対応表の note・依頼者への報告と、script の出力の言語 */
+	/**
+	 * Language of the review request, the findings, the notes in the dispositions, the reports to the requester, and
+	 * the script output
+	 */
 	language: v.picklist(LANGUAGES),
-	/** レビューを出す回数の上限。達したら止めて依頼者の判断を仰ぐ */
+	/** Maximum number of review rounds. When it is reached, the loop stops and asks the requester to decide */
 	maxRounds: v.pipe(v.number(), v.integer(), v.minValue(1)),
-	/** true なら finish-run が確認を挟まずにコミットする */
+	/** If true, finish-run commits without asking for confirmation */
 	autoCommit: v.boolean(),
-	/** 1 回のレビューの打ち切り時間（レビュアーごと） */
+	/** Time limit for one review (per reviewer) */
 	timeoutMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
-	/** 実装側とレビュアーが従う規約ファイル。null なら DEFAULT_CONVENTION_FILES のうち、あるものを使う */
+	/**
+	 * Convention files that the implementer and the reviewers follow. null means whichever of DEFAULT_CONVENTION_FILES
+	 * exist
+	 */
 	conventionFiles: v.nullable(v.array(RepoRelativePathSchema)),
-	/** 範囲外の問題の記録先。無ければ record-dispositions が雛形から作る */
+	/** Where out-of-scope problems are recorded. If absent, record-dispositions creates it from the template */
 	outOfScopeFile: RepoRelativePathSchema,
-	/** 実装と修正のあとに通す lint のコマンド。null ならプロジェクトの規約に従う */
+	/** Lint command to run after implementing and fixing. null means follow the project's conventions */
 	lintCommand: v.nullable(NonEmptyStringSchema),
-	/** 実装と修正のあとに通すテストのコマンド。null ならプロジェクトの規約に従う */
+	/** Test command to run after implementing and fixing. null means follow the project's conventions */
 	testCommand: v.nullable(NonEmptyStringSchema),
-	/** true ならコミット後に upstream が HEAD と一致するか（post-commit フックの push が済んだか）を確かめて報告する */
+	/**
+	 * If true, check and report after the commit whether upstream matches HEAD (that is, whether a post-commit hook
+	 * has pushed)
+	 */
 	checkPushAfterCommit: v.boolean(),
 });
 export type ReviewLoopConfig = v.InferOutput<typeof ReviewLoopConfigSchema>;
@@ -191,8 +218,9 @@ export const DEFAULT_CONFIG: ReviewLoopConfig = {
 };
 
 /**
- * 設定ファイルの形。項目はすべて任意で、知らない項目は書き間違いとして拒否する。
- * トップレベルの `model` / `reasoningEffort` は、レビュアーが Codex だけだった頃の書き方で、`codex.*` の別名として受け付ける。
+ * Shape of the settings file. Every key is optional, and unknown keys are rejected as typos.
+ * Top-level `model` / `reasoningEffort` date from when Codex was the only reviewer and are accepted as aliases of
+ * `codex.*`.
  */
 export const ProjectConfigFileSchema = v.strictObject({
 	$schema: v.optional(v.string()),
@@ -206,7 +234,7 @@ export const ProjectConfigFileSchema = v.strictObject({
 	).entries,
 });
 
-/** start-run などの引数での上書き。undefined の項目は上書きしない */
+/** Overrides from arguments of start-run and others. Keys that are undefined do not override */
 export type ConfigOverrides = Partial<
 	Omit<ReviewLoopConfig, 'codex' | 'agy'>
 > & {
@@ -219,13 +247,16 @@ const definedEntries = <T extends object>(value: T | undefined): Partial<T> =>
 		Object.entries(value ?? {}).filter(([, item]) => item !== undefined),
 	) as Partial<T>;
 
-/** 既定値に設定ファイルの値と CLI の上書きを重ねて検証する。undefined の上書きは無視する */
+/**
+ * Layers the settings file and the CLI overrides on the defaults and validates the result. Overrides that are
+ * undefined are ignored
+ */
 export const applyConfigOverrides = (
 	fileConfig: unknown,
 	overrides: ConfigOverrides,
 ): ReviewLoopConfig => {
 	const parsedFile = v.safeParse(ProjectConfigFileSchema, fileConfig);
-	// valibot の object は配列も受け付けるので、JSON のオブジェクトであることは別に確かめる
+	// valibot's object also accepts arrays, so check separately that this is a JSON object
 	if (!parsedFile.success || Array.isArray(fileConfig)) {
 		throw new Error(
 			t(
@@ -282,18 +313,18 @@ export const applyConfigOverrides = (
 };
 
 /**
- * 状態ファイルに保存された設定を今の形にする。レビュアーが Codex だけだった頃の Run は
- * トップレベルに `model` / `reasoningEffort` を持ち、`reviewers` などが無い。
+ * Converts settings saved in a state file to the current shape. Runs from when Codex was the only reviewer have
+ * `model` / `reasoningEffort` at the top level and no `reviewers` and so on.
  */
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const migrateStoredConfig = (raw: unknown): unknown => {
 	if (!isRecord(raw)) return raw;
-	// language が無かった頃（0.6.1 まで）の Run は、日本語で進める
+	// Runs from before language existed (up to 0.6.1) continue in Japanese
 	const record: Record<string, unknown> = { language: DEFAULT_CONFIG.language, ...raw };
 	if ('reviewers' in record || 'codex' in record) {
-		// readPaths・linkPaths が無かった頃（0.4.0）と、allowRules が無かった頃（0.5.1 まで）の Run
+		// Runs from before readPaths and linkPaths existed (0.4.0), and from before allowRules existed (up to 0.5.1)
 		return isRecord(record.agy)
 			? { ...record, agy: { ...DEFAULT_CONFIG.agy, ...record.agy } }
 			: record;
@@ -328,7 +359,10 @@ export const loadConfig = async (
 	return applyConfigOverrides(data, overrides);
 };
 
-/** 規約ファイルの一覧。明示されていればそのまま、null ならリポジトリにある既定の候補 */
+/**
+ * List of convention files: as given when explicit, or the default candidates that exist in the repository when
+ * null
+ */
 export const resolveConventionFiles = async (
 	config: Pick<ReviewLoopConfig, 'conventionFiles'>,
 	exists: (path: string) => Promise<boolean>,
@@ -341,14 +375,14 @@ export const resolveConventionFiles = async (
 	return found;
 };
 
-/** レビュアーの表示名 */
+/** Display names of the reviewers */
 export const REVIEWER_LABELS: Record<ReviewerId, string> = {
 	codex: 'Codex',
 	agy: 'agy',
 };
 
-/** 「Codex（モデル 既定 / effort high）」の形 */
-/** レビュアーのモデルと effort。null はその CLI の既定 */
+/** In the form "Codex (model default / effort high)" */
+/** A reviewer's model and effort. null means that CLI's default */
 export const reviewerSettings = (
 	config: Pick<ReviewLoopConfig, 'codex' | 'agy'>,
 	id: ReviewerId,
@@ -368,7 +402,7 @@ export const describeReviewerConfig = (
 	);
 };
 
-/** 依頼者・LLM に見せる設定の要約 */
+/** Summary of the settings shown to the requester and the LLM */
 export const describeConfig = (config: ReviewLoopConfig): string[] => [
 	t(
 		`- レビュアー: ${config.reviewers.map((id) => describeReviewerConfig(config, id)).join('、')}`,

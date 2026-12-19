@@ -1,9 +1,12 @@
 /**
- * ビルド済みの dist/*.mjs を Bun で実行し、一時リポジトリで 1 往復を通す（`bun run build` の後に実行する）。
- * codex は PATH 上の偽物に置き換え、ラウンド 1 は所見 2 件、ラウンド 2 は所見 0 件を返させる。
- * agy も偽物に置き換え、Codex と agy の 2 人でのレビュー（1 人の失敗と、成功した側の使い回し）と、
- * agy に渡す MCP の許可ルール（設定のルールの受け渡しと、拒否で止まった Run への `--agy-allow-rule` での追加）を通す。
- * 偽の agy は渡された設定を見るだけで、許可の効き目（本物の agy が MCP のツールを通すか）は確かめられない。
+ * Runs the built dist/*.mjs with Bun and goes through one full loop in a temporary repository (run after
+ * `bun run build`).
+ * codex is replaced with a fake on PATH that returns 2 findings in round 1 and 0 findings in round 2.
+ * agy is also replaced with a fake, to go through a review by both Codex and agy (one failing, and the successful
+ * one being reused) and the MCP allow rules passed to agy (handing over the rules in the settings, and adding one
+ * with `--agy-allow-rule` to a Run stopped by a denial).
+ * The fake agy only looks at the settings it was given, so this cannot check whether the rules take effect
+ * (whether the real agy lets MCP tools through).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
@@ -23,11 +26,11 @@ import { TEST_GIT_ENV } from './test-support/fixtures';
 
 const DIST = join(import.meta.dir, '..', 'plugins', 'review-loop', 'dist');
 
-/** 英語の出力に日本語が残っていないかの確認に使う（全角の記号も含む） */
+/** Used to check that no Japanese remains in English output (including full-width symbols) */
 const JAPANESE = /[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]/;
 
 const FAKE_CODEX = `#!/bin/sh
-# -o の次の引数に最終応答を書く。呼ばれた回数で応答を変える
+# Write the final response to the argument after -o. The response depends on how many times it has been called
 out=""
 prev=""
 for arg in "$@"; do
@@ -48,8 +51,9 @@ else
 fi
 `;
 
-// 最後の引数（-p の値）が依頼文。1 回目は操作を拒否されて途中で終わった形、2 回目以降は所見 1 件を返す。
-// 動いた場所を記録し、その場所のファイルを書き換える（利用者の作業ツリーに届かないことを確かめる）
+// The last argument (the value of -p) is the prompt. The first call returns the form of a run that ended midway on
+// a denied operation; from the second call on it returns 1 finding.
+// Records where it ran and rewrites a file there (to check that this does not reach the user's working tree)
 const FAKE_AGY = `#!/bin/sh
 for arg in "$@"; do last="$arg"; done
 n=$(ls "$FAKE_AGY_DIR" | grep -c prompt)
@@ -66,7 +70,7 @@ cat <<'JSON'
 JSON
 `;
 
-describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）', () => {
+describe('dist: review by both Codex and agy (run with Bun)', () => {
 	let base: string;
 	let repo: string;
 	let codexDir: string;
@@ -117,7 +121,7 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		await rm(base, { recursive: true, force: true });
 	});
 
-	test('1 人が失敗したら review_failed にし、再実行では成功した側を使い回して失敗した側だけを動かす', async () => {
+	test('becomes review_failed when one fails, and a rerun reuses the successful one and runs only the one that failed', async () => {
 		const started = await bun('start-run', ['--task', '割り算を足す']);
 		expect(started.exitCode).toBe(0);
 		expect(started.output).toContain(
@@ -150,18 +154,18 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		expect(retried.output).toContain('#### R1-1 [important] 0 で割る (Codex)');
 		expect(retried.output).toContain('#### R1-3 [critical] b が 0 のとき (agy)');
 		expect(retried.output).toContain('- Same place: R1-3 (agy)');
-		// 設定の language が、次の工程の案内とレビュアーへの依頼文に届く
+		// language in the settings reaches the guidance for the next step and the reviewer prompt
 		expect(started.output).toContain('1.request.md --language en');
 		expect(retried.output).toContain('Write the notes in English');
 		expect(await readFile(join(codexDir, 'prompt-0.md'), 'utf8')).toContain(
 			'Write the text in English.',
 		);
-		// Codex は 1 回だけ、agy は 2 回呼ばれ、同じ依頼文を受け取る
+		// Codex is called only once and agy twice, and they get the same prompt
 		expect((await readdir(codexDir)).filter((name) => name.startsWith('prompt'))).toHaveLength(1);
 		expect(await readFile(join(agyDir, 'prompt-1.md'), 'utf8')).toBe(
 			await readFile(join(codexDir, 'prompt-0.md'), 'utf8'),
 		);
-		// agy は使い捨てのコピーで動き、そこでの書き換えは利用者の作業ツリーに届かない
+		// agy runs in a throwaway copy, and edits there do not reach the user's working tree
 		const agyCwd = (await readFile(join(agyDir, 'cwd-1.txt'), 'utf8')).trim();
 		expect(agyCwd).not.toBe(repo);
 		expect(await readFile(join(repo, 'calc.js'), 'utf8')).toBe(
@@ -173,7 +177,7 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 		expect(log).toContain('Commands run: git diff HEAD x');
 		expect(log).toContain('--model gemini-x');
 
-		// 残りの工程も英語で出る
+		// The remaining phases come out in English too
 		const guard = await bun(
 			'stop-guard',
 			[],
@@ -208,7 +212,7 @@ describe('dist の Codex と agy の 2 人でのレビュー（Bun で実行）'
 	}, 30_000);
 });
 
-// 2026-12-05 に agy 1.5.24 が返した、許可の無い MCP のツールを呼んだときのイベントの形
+// Shape of the events agy 1.5.24 returned on 2026-12-05 when an MCP tool that was not allowed was called
 const MCP_DENIED_STEP = JSON.stringify({
 	event: 'step_update',
 	step_update: {
@@ -227,8 +231,9 @@ const MCP_DENIED_STEP = JSON.stringify({
 	},
 });
 
-// --settings の次の引数が、その回だけの設定ファイル。渡された設定を記録し、mcp(fake-db/query) の許可が入っていれば所見 0 件、
-// 無ければ、許可の無い MCP のツールを呼んで打ち切られた形（終了コード 0・空の応答）を返す
+// The argument after --settings is the settings file for that run only. Records the settings it was given, and
+// returns 0 findings if they allow mcp(fake-db/query); otherwise returns the form of a run cut off by calling an
+// MCP tool that is not allowed (exit code 0, empty response)
 const FAKE_AGY_MCP = `#!/bin/sh
 settings=""
 prev=""
@@ -253,7 +258,7 @@ ${MCP_DENIED_STEP}
 JSON
 `;
 
-describe('dist の agy に渡す MCP の許可ルール（Bun で実行）', () => {
+describe('dist: MCP allow rules passed to agy (run with Bun)', () => {
 	let base: string;
 	let repo: string;
 	let agyDir: string;
@@ -267,7 +272,8 @@ describe('dist の agy に渡す MCP の許可ルール（Bun で実行）', () 
 		return { ...result, output: `${result.stdout}${result.stderr}` };
 	};
 	const git = (args: string[]) => runProcess('git', args, { cwd: repo, env });
-	// 開発機の利用者の agy の設定（~/.gemini/antigravity-cli/settings.json）の allow も引き継がれるので、含むかどうかだけを見る
+	// The allow rules in the agy settings of the developer machine's user (~/.gemini/antigravity-cli/settings.json)
+	// are carried over too, so only check that the rules are included
 	const passedAllowRules = async (call: number): Promise<string[]> =>
 		JSON.parse(await readFile(join(agyDir, `settings-${call}.json`), 'utf8')).permissions.allow;
 
@@ -301,7 +307,7 @@ describe('dist の agy に渡す MCP の許可ルール（Bun で実行）', () 
 		await rm(base, { recursive: true, force: true });
 	});
 
-	test('設定のルールをその回の設定で渡し、MCP の拒否で止まった Run には --agy-allow-rule で足して続ける', async () => {
+	test('passes the rules in the settings for that run, and continues a Run stopped by an MCP denial by adding one with --agy-allow-rule', async () => {
 		const started = await bun('start-run', ['--task', '集計を足す']);
 		expect(started.exitCode).toBe(0);
 		expect(started.output).toContain('- agy に渡す許可ルール: mcp(supabase/*)');
@@ -312,7 +318,7 @@ describe('dist の agy に渡す MCP の許可ルール（Bun で実行）', () 
 		await writeFile(join(repo, 'report.sql'), 'select count(*) from items;\n');
 		await writeFile(runFile('1.request.md'), '# レビュー依頼: 集計\n\nDB の実測と突き合わせてほしい。\n');
 
-		// 設定のルールは渡るが、許可していないツールを呼ばれて打ち切られる
+		// The rules in the settings are passed, but a tool that is not allowed is called and the run is cut off
 		const denied = await bun('request-review');
 		expect(denied.exitCode).toBe(1);
 		expect(denied.output).toContain('- agy に渡す許可ルール: mcp(supabase/*)');
@@ -329,14 +335,15 @@ describe('dist の agy に渡す MCP の許可ルール（Bun で実行）', () 
 		expect(deniedLog).toContain('拒否された対象: mcp(fake-db/query)');
 		expect((await readState()).phase).toBe('review_failed');
 
-		// 設定に書けないルールは受け付けず、agy も起動しない
+		// A rule that could not be written in the settings is rejected, and agy is not started
 		const invalid = await bun('request-review', ['--agy-allow-rule', 'command(*)']);
 		expect(invalid.exitCode).toBe(1);
 		expect(invalid.output).toContain('--agy-allow-rule の command(*) が不正です');
 		expect((await readState()).config.agy.allowRules).toEqual(['mcp(supabase/*)']);
 		expect(await readdir(agyDir)).toEqual(['settings-0.json']);
 
-		// 依頼者が許可したルールを Run に足すと通り、状態ファイルに残る（残りのラウンドにも効く）
+		// Adding the rule the requester allowed to the Run lets it through and keeps it in the state file (so it applies
+		// to the remaining rounds too)
 		const allowed = await bun('request-review', ['--agy-allow-rule', 'mcp(fake-db/query)']);
 		expect(allowed.exitCode).toBe(0);
 		expect(allowed.output).toContain(
@@ -352,14 +359,14 @@ describe('dist の agy に渡す MCP の許可ルール（Bun で実行）', () 
 		expect(await readFile(runFile('1.agy.log'), 'utf8')).toContain(
 			'MCP の許可ルール（agy.allowRules）: mcp(supabase/*) mcp(fake-db/query)\n',
 		);
-		// 設定ファイルは書き換えない（足したのはこの Run だけ）
+		// The settings file is not rewritten (the rule was added to this Run only)
 		expect(
 			JSON.parse(await readFile(join(repo, '.claude', 'review-loop.json'), 'utf8')).agy.allowRules,
 		).toEqual(['mcp(supabase/*)']);
 	}, 30_000);
 });
 
-describe('dist の 1 往復（Bun で実行）', () => {
+describe('dist: one full loop (run with Bun)', () => {
 	let repo: string;
 	let fakeBin: string;
 	let fakeCodexDir: string;
@@ -406,13 +413,13 @@ describe('dist の 1 往復（Bun で実行）', () => {
 		await rm(join(repo, '..'), { recursive: true, force: true });
 	});
 
-	test('開始 → レビュー → 対応表 → 修正 → 再レビュー → 確認待ち → コミット', async () => {
+	test('start → review → dispositions → fix → second review → awaiting confirmation → commit', async () => {
 		const started = await bun('start-run', ['--task', '割り算を足す']);
 		expect(started.exitCode).toBe(0);
 		const runId = /Run (\d{4}-\d{2}-\d{2}\.\d{6})/.exec(started.output)?.[1];
 		if (!runId) throw new Error(started.output);
 		expect(started.output).toContain(`bun ${DIST}/request-review.mjs --run`);
-		// 進行中の Run があるうちは二重に始めない
+		// A second Run is not started while one is in progress
 		expect((await bun('start-run', ['--task', 'x'])).exitCode).toBe(1);
 
 		await writeFile(
@@ -423,7 +430,7 @@ describe('dist の 1 往復（Bun で実行）', () => {
 		const guard = await bun('stop-guard', [], guardInput);
 		expect(guard.exitCode).toBe(0);
 		expect(JSON.parse(guard.stdout).decision).toBe('block');
-		// 別セッションの Run は縛らない
+		// Runs of another session are not held back
 		const other = await bun(
 			'stop-guard',
 			[],
@@ -438,7 +445,7 @@ describe('dist の 1 往復（Bun で実行）', () => {
 		const prompt1 = await readFile(join(fakeCodexDir, 'prompt-0.md'), 'utf8');
 		expect(prompt1).toContain('# Perform Code Review');
 		expect(prompt1).toContain('`AGENTS.md`');
-		// 作業用ファイルはスナップショットに入らない
+		// Working files do not get into the snapshot
 		expect(prompt1).not.toContain('.tmp/review-loop/.gitignore');
 		expect((await git(['status', '--short'])).stdout).not.toContain('.tmp');
 
@@ -452,7 +459,7 @@ describe('dist の 1 往復（Bun で実行）', () => {
 				],
 			}),
 		);
-		// 記録先が無ければ雛形を作り、行を追記するよう求める
+		// If the record file is absent, creates the template and asks for a row to be added
 		const firstRecord = await bun('record-dispositions');
 		expect(firstRecord.exitCode).toBe(1);
 		expect(firstRecord.output).toContain('雛形から docs/out-of-scope-todo.md');
@@ -477,7 +484,7 @@ describe('dist の 1 往復（Bun で実行）', () => {
 		);
 		expect((await bun('record-dispositions', ['--none'])).exitCode).toBe(0);
 
-		// 状態ファイルの工程に応じて、まだ止めさせない
+		// Does not allow stopping yet, according to the phase in the state file
 		expect(JSON.parse((await bun('stop-guard', [], guardInput)).stdout).reason).toContain(
 			'commit-message.txt',
 		);
@@ -508,7 +515,7 @@ describe('dist の 1 往復（Bun で実行）', () => {
 		await expect(access(runFile(runId, 'state.json'))).rejects.toThrow();
 	}, 30_000);
 
-	test('git リポジトリの外では、stop-guard は何もせず、他のコマンドは理由を出して失敗する', async () => {
+	test('outside a git repository, stop-guard does nothing and the other commands fail with a reason', async () => {
 		const outside = await mkdtemp(join(tmpdir(), 'review-loop-outside-'));
 		try {
 			const guard = await runProcess(
@@ -530,7 +537,7 @@ describe('dist の 1 往復（Bun で実行）', () => {
 	});
 });
 
-describe('dist の doctor（Bun で実行）', () => {
+describe('dist: doctor (run with Bun)', () => {
 	let base: string;
 	let repo: string;
 	let env: NodeJS.ProcessEnv;
@@ -555,7 +562,7 @@ describe('dist の doctor（Bun で実行）', () => {
 		const fakeBin = join(base, 'bin');
 		await mkdir(repo);
 		await mkdir(fakeBin);
-		// doctor が呼ぶのは --version と login status だけ。FAKE_CODEX_BROKEN で --version を失敗させる
+		// doctor calls only --version and login status. FAKE_CODEX_BROKEN makes --version fail
 		await writeFile(
 			join(fakeBin, 'codex'),
 			[
@@ -572,7 +579,7 @@ describe('dist の doctor（Bun で実行）', () => {
 			...process.env,
 			...TEST_GIT_ENV,
 			PATH: `${fakeBin}:${process.env.PATH}`,
-			// 開発機の ~/.claude/settings.json の allow に左右されないようにする
+			// Avoid depending on allow in ~/.claude/settings.json of the developer machine
 			CLAUDE_CONFIG_DIR: join(base, 'claude-config'),
 		};
 		const git = (args: string[]) => runProcess('git', args, { cwd: repo, env });
@@ -586,7 +593,7 @@ describe('dist の doctor（Bun で実行）', () => {
 		await rm(base, { recursive: true, force: true });
 	});
 
-	test('allow が無ければ注意、足せば OK になり、どちらも終了コード 0', async () => {
+	test('warns without allow and becomes OK once it is added, with exit code 0 in both cases', async () => {
 		const before = await doctor();
 		expect(before.exitCode).toBe(0);
 		expect(before.stdout).toContain('[OK]   Codex CLI: codex-cli 9.9.9');
@@ -602,7 +609,7 @@ describe('dist の doctor（Bun で実行）', () => {
 		expect(after.stdout).toContain('結果: NG 0 件 / 注意 0 件');
 	});
 
-	test('--language en なら英語で出し、不正な値は拒否する', async () => {
+	test('prints in English with --language en and rejects invalid values', async () => {
 		const result = await doctor(['--language', 'en']);
 		expect(result.exitCode).toBe(0);
 		expect(result.stdout).toContain('Codex login: Logged in');
@@ -611,18 +618,18 @@ describe('dist の doctor（Bun で実行）', () => {
 		expect((await doctor(['--language', 'fr'])).exitCode).toBe(1);
 	});
 
-	test('allow があっても、読めない設定ファイルがあれば注意にして直し方を示す', async () => {
+	test('warns and shows how to fix it when a settings file is unreadable, even with allow', async () => {
 		await writeRepoFile('.claude/settings.json', '{"permissions": {"allow": [],}}');
 		const result = await doctor();
 		expect(result.stdout).toContain('[注意] 権限の allow: Bash(bun ');
-		// git が返すルートは macOS では /private/var/... になるので、末尾だけ比べる
+		// The root git returns is /private/var/... on macOS, so compare only the end
 		expect(result.stdout).toMatch(
 			/→ JSON の書き間違い（末尾のカンマ・引用符の閉じ忘れなど）を直す: \S*\/repo\/\.claude\/settings\.json\n/,
 		);
 		await rm(join(repo, '.claude', 'settings.json'));
 	});
 
-	test('codex --version が失敗したら NG にし、ログインは確かめない', async () => {
+	test('gives NG when codex --version fails and does not check the login', async () => {
 		const result = await doctor([], repo, { FAKE_CODEX_BROKEN: '1' });
 		expect(result.exitCode).toBe(1);
 		expect(result.stdout).toContain(
@@ -632,7 +639,7 @@ describe('dist の doctor（Bun で実行）', () => {
 		expect(result.stdout).not.toContain('Codex のログイン');
 	});
 
-	test('--run-commands で lint とテストを実行し、失敗したら NG で終了コード 1', async () => {
+	test('runs lint and tests with --run-commands, and gives NG and exit code 1 when they fail', async () => {
 		await writeRepoFile(
 			'.claude/review-loop.json',
 			JSON.stringify({ lintCommand: 'echo lint-ng; exit 2', testCommand: 'true' }),
@@ -648,7 +655,7 @@ describe('dist の doctor（Bun で実行）', () => {
 		expect(ran.stdout).toContain('[OK]   テスト: true（成功）');
 	});
 
-	test('設定ファイルが不正なら NG にし、lint とテストは確かめない', async () => {
+	test('gives NG when the settings file is invalid and does not check lint and tests', async () => {
 		await writeRepoFile('.claude/review-loop.json', '{"maxRound": 3}');
 		const result = await doctor();
 		expect(result.exitCode).toBe(1);
@@ -656,7 +663,7 @@ describe('dist の doctor（Bun で実行）', () => {
 		expect(result.stdout).not.toContain('lint:');
 	});
 
-	test('git リポジトリの外では NG にして、リポジトリの項目は飛ばす', async () => {
+	test('gives NG outside a git repository and skips the repository items', async () => {
 		const result = await doctor([], base);
 		expect(result.exitCode).toBe(1);
 		expect(result.stdout).toContain('[NG]   git: git リポジトリの外です');

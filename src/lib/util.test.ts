@@ -11,7 +11,7 @@ describe('parseFlags', () => {
 	const usage = 'usage';
 	const spec = { valueFlags: ['--run'], switchFlags: ['--commit'], usage };
 
-	test('値付きの引数とスイッチを分ける', () => {
+	test('separates arguments with values from switches', () => {
 		const parsed = parseFlags(['--run', 'x', '--commit'], spec);
 		expect(parsed.values.get('--run')).toBe('x');
 		expect(parsed.switches.has('--commit')).toBe(true);
@@ -27,7 +27,7 @@ describe('parseFlags', () => {
 		expect(() => parseFlags(args, spec)).toThrow(usage);
 	});
 
-	test('整数・真偽値・effort の値を検証する', () => {
+	test('validates integer, boolean and effort values', () => {
 		expect(parsePositiveInteger('3', '--max-rounds')).toBe(3);
 		expect(parsePositiveInteger('1', '--max-rounds')).toBe(1);
 		expect(parsePositiveInteger(undefined, '--max-rounds')).toBeUndefined();
@@ -47,7 +47,7 @@ describe('parseFlags', () => {
 });
 
 describe('scriptCommand', () => {
-	test('dist の外から呼ばれたときはプラグインのルートを変数のまま示し、引用符で囲む', () => {
+	test('when called from outside dist, shows the plugin root as a variable and quotes it', () => {
 		expect(scriptCommand('start-run')).toBe(
 			"bun '${CLAUDE_PLUGIN_ROOT}/dist/start-run.mjs'",
 		);

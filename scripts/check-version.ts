@@ -1,6 +1,8 @@
 /**
- * plugins/review-loop/.claude-plugin/plugin.json と .claude-plugin/marketplace.json の version が同じことを確かめる。
- * どちらかだけ上げると、インストール済みの環境に更新が届かなかったり、表示と中身がずれたりする。
+ * Checks that the version in plugins/review-loop/.claude-plugin/plugin.json and in .claude-plugin/marketplace.json
+ * is the same.
+ * If only one is raised, updates may not reach installed environments, or the displayed version may not match the
+ * contents.
  */
 import { join } from 'node:path';
 

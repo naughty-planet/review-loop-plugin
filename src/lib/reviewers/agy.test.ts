@@ -50,7 +50,7 @@ const commandStep = (command: string) =>
 	});
 const resultEvent = (result: Record<string, unknown>) =>
 	event({ event: 'result', result });
-// 2026-12-05 に agy 1.5.24 が返した、許可の無い MCP のツールを呼んだときのイベントの形
+// Shape of the events agy 1.5.24 returned on 2026-12-05 when an MCP tool that was not allowed was called
 const mcpDeniedStep = (server: string, tool: string) =>
 	event({
 		event: 'step_update',
@@ -87,7 +87,7 @@ const processResult = (
 });
 
 describe('buildAgyArgs', () => {
-	test('サンドボックス・stream-json・スキーマ・打ち切りを固定し、モデルと effort は指定時だけ付け、最後を -p にする', () => {
+	test('fixes the sandbox, stream-json, schema and time limit, adds model and effort only when given, and puts -p last', () => {
 		expect(
 			buildAgyArgs({
 				model: null,
@@ -128,7 +128,7 @@ describe('buildAgyArgs', () => {
 });
 
 describe('expandHome', () => {
-	test('~ と ~/ だけをホームに置き換える', () => {
+	test('replaces only ~ and ~/ with the home directory', () => {
 		expect(expandHome('~', '/h')).toBe('/h');
 		expect(expandHome('~/.local/bin', '/h')).toBe('/h/.local/bin');
 		expect(expandHome('/opt/x', '/h')).toBe('/opt/x');
@@ -145,7 +145,7 @@ describe('prepareSandboxAccess', () => {
 		await rm(base, { recursive: true, force: true });
 	});
 
-	test('readPaths は元の書き方と実体の両方を許可し、linkPaths はコピーの中に複製して実体を許可する。無い場所と、スナップショットにある場所は飛ばす', async () => {
+	test('allows readPaths both as written and as real paths, replicates linkPaths into the copy and allows the real paths, and skips locations that are missing or already in the snapshot', async () => {
 		const home = join(base, 'home');
 		const repo = join(base, 'repo');
 		const copy = join(base, 'copy');
@@ -187,7 +187,7 @@ describe('prepareSandboxAccess', () => {
 			'agy.linkPaths の vendor はレビュー対象のスナップショットにあるので、複製していません',
 			'agy.linkPaths の nothing がリポジトリに無いので、複製していません',
 		]);
-		// リンクではなく複製を置く（中のリンクは写す）。コピーへの書き込みは元に届かない
+		// Places a replica, not a link (links inside are copied). Writes to the copy do not reach the original
 		expect((await lstat(join(copy, 'node_modules'))).isDirectory()).toBe(true);
 		expect((await lstat(join(copy, 'node_modules', 'pkg'))).isDirectory()).toBe(true);
 		expect(await readdir(join(copy, 'node_modules')).then((names) => names.sort())).toEqual([
@@ -205,7 +205,7 @@ describe('prepareSandboxAccess', () => {
 		expect(await readFile(join(copy, '.env.test'), 'utf8')).toBe('X=1\n');
 	});
 
-	test('コピーが alternates で読むオブジェクトの置き場所（入れ子も）は、設定に関わらず許可する', async () => {
+	test('allows the object stores the copy reads through alternates (nested ones too) whatever the settings say', async () => {
 		const copy = join(base, 'copy');
 		const upstream = join(base, 'upstream', 'objects');
 		const origin = join(base, 'origin', '.git', 'objects');
@@ -213,7 +213,7 @@ describe('prepareSandboxAccess', () => {
 		await mkdir(join(origin, 'info'), { recursive: true });
 		await mkdir(join(copy, '.git', 'objects', 'info'), { recursive: true });
 		await writeFile(join(copy, '.git', 'objects', 'info', 'alternates'), `${origin}\n`);
-		// 相対パスは objects ディレクトリからの相対
+		// Relative paths are relative to the objects directory
 		await writeFile(join(origin, 'info', 'alternates'), '# comment\n../../../upstream/objects\n');
 
 		const access = await prepareSandboxAccess({
@@ -237,7 +237,7 @@ describe('copyInto', () => {
 		await rm(base, { recursive: true, force: true });
 	});
 
-	test('複製のコマンドは macOS が clonefile、Linux が reflink（無理なら普通のコピー）、ほかは無し（fs.cp に任せる）', () => {
+	test('the replication command is clonefile on macOS, reflink on Linux (an ordinary copy if not possible), and none elsewhere (left to fs.cp)', () => {
 		expect(cloneCommands('darwin', '/s', '/t')).toEqual([['cp', ['-c', '-R', '/s', '/t']]]);
 		expect(cloneCommands('linux', '/s', '/t')).toEqual([
 			['cp', ['-R', '--reflink=auto', '/s', '/t']],
@@ -245,7 +245,7 @@ describe('copyInto', () => {
 		expect(cloneCommands('win32', '/s', '/t')).toEqual([]);
 	});
 
-	test('複製のコマンドが無い環境でも、fs.cp で中のリンクごと写す', async () => {
+	test('copies with fs.cp, including links inside, where there is no replication command', async () => {
 		const source = join(base, 'src');
 		await mkdir(join(source, 'pkg'), { recursive: true });
 		await writeFile(join(source, 'pkg', 'a.txt'), 'a\n');
@@ -256,16 +256,18 @@ describe('copyInto', () => {
 		expect(await readlink(join(target, 'rel'))).toBe('pkg/a.txt');
 	});
 
-	// サンドボックスが元のリポジトリ（依存の置き場所の親）を隠しても、依存先を持つパッケージを読み込めること。
-	// リンクで置いていた頃は、Bun がリンク先の実体から親をさかのぼって依存を探し `Cannot find package` で落ちた
-	// サンドボックスの中（agy や Codex がこのテストを流すとき）からは sandbox-exec を入れ子で使えないので、試してから流す
+	// A package with dependencies must load even when the sandbox hides the original repository (the parent of where
+	// the dependencies live).
+	// When links were used, Bun looked for dependencies by walking up from the real location of the link and failed
+	// with `Cannot find package`.
+	// sandbox-exec cannot be nested inside a sandbox (when agy or Codex runs this test), so try it before running
 	const sandboxExec = '/usr/bin/sandbox-exec';
 	const canSandbox =
 		process.platform === 'darwin' &&
 		existsSync(sandboxExec) &&
 		spawnSync(sandboxExec, [
 			'-p',
-			// 制限の無い規則は入れ子でも通ってしまうので、制限を 1 つ入れて試す
+			// A profile without restrictions passes even when nested, so try with one restriction
 			'(version 1)(allow default)(deny file-read* (subpath "/review-loop-sandbox-probe"))',
 			'/usr/bin/true',
 		]).status === 0;
@@ -304,7 +306,8 @@ describe('copyInto', () => {
 				home: base,
 			});
 			expect(access.rules).toEqual([`read_file(${nodeModules})`]);
-			// agy の許可と同じく、元のリポジトリは隠し、許可した実体（node_modules）だけ読めるようにする
+			// As with the agy permissions, hide the original repository and make only the allowed real location (node_modules)
+			// readable
 			const profile = `(version 1)(allow default)(deny file-read* (subpath "${repo}"))(allow file-read* (subpath "${nodeModules}"))`;
 			const result = await runProcess(
 				sandboxExec,
@@ -318,7 +321,7 @@ describe('copyInto', () => {
 });
 
 describe('buildAgySettings', () => {
-	test('利用者の permissions（deny・ask を含む）を引き継ぎ、allow にルールを足す', () => {
+	test('carries over the permissions of the user (including deny and ask) and adds rules to allow', () => {
 		expect(
 			buildAgySettings(
 				{
@@ -341,7 +344,7 @@ describe('buildAgySettings', () => {
 		});
 	});
 
-	test('MCP の許可ルールだけでも設定を作り、足すルールが無ければ null（--settings を付けない）', () => {
+	test('builds settings from MCP allow rules alone, and is null when there are no rules to add (--settings is not passed)', () => {
 		expect(
 			buildAgySettings(
 				{ permissions: { ask: ['mcp(supabase/apply_migration)'], deny: ['mcp(fmp/*)'] } },
@@ -361,7 +364,7 @@ describe('buildAgySettings', () => {
 });
 
 describe('mcpRulesOverlap', () => {
-	test('同じサーバーの同じツールか、どちらかが * のときに重なる', () => {
+	test('overlap when they are the same tool on the same server, or when either is *', () => {
 		expect(mcpRulesOverlap('mcp(supabase/*)', 'mcp(supabase/execute_sql)')).toBe(true);
 		expect(mcpRulesOverlap('mcp(supabase/execute_sql)', 'mcp(supabase/*)')).toBe(true);
 		expect(mcpRulesOverlap('mcp(supabase/execute_sql)', 'mcp(supabase/execute_sql)')).toBe(true);
@@ -374,7 +377,7 @@ describe('mcpRulesOverlap', () => {
 });
 
 describe('parseAgyStream', () => {
-	test('最後の result と、実行したコマンドを取り出す。JSON でない行は飛ばす', () => {
+	test('extracts the last result and the commands run, skipping lines that are not JSON', () => {
 		const stream = [
 			event({ event: 'init' }),
 			'not json',
@@ -390,9 +393,9 @@ describe('parseAgyStream', () => {
 		expect(parseAgyStream('').result).toBeNull();
 	});
 
-	test('権限で拒否されたツールのエラー文から、拒否された対象をルールの形で取り出す（重複は 1 つ）', () => {
+	test('extracts the denied targets in rule form from the error messages of tools denied by permissions (duplicates count once)', () => {
 		const stream = [
-			// 権限と関係のないツールのエラーは拾わない
+			// Tool errors unrelated to permissions are not picked up
 			event({
 				event: 'step_update',
 				step_update: {
@@ -413,8 +416,8 @@ describe('parseAgyStream', () => {
 });
 
 describe('judgeAgyRun', () => {
-	test('利用者の deny に当たったツールはエラーになるだけで打ち切られないので、成功のままにして対象をログに残す', () => {
-		// 2026-12-05 に agy 1.5.24 で実測した形（denied_actions は付かず、最終応答まで進む）
+	test('a tool matching a deny rule of the user only returns an error without cutting the run off, so it stays a success and the target is logged', () => {
+		// Shape measured on 2026-12-05 with agy 1.5.24 (no denied_actions, and it goes on to the final response)
 		const denyStep = event({
 			event: 'step_update',
 			step_update: {
@@ -441,7 +444,7 @@ describe('judgeAgyRun', () => {
 		expect(judged.notes).toContain('拒否された対象: mcp(supabase/list_migrations)');
 	});
 
-	test('構造化された最終応答があれば成功にし、実行したコマンドをログに残す', () => {
+	test('succeeds when there is a structured final response and logs the commands run', () => {
 		const judged = judgeAgyRun(
 			processResult(
 				[
@@ -457,7 +460,7 @@ describe('judgeAgyRun', () => {
 		]);
 	});
 
-	test('操作が拒否されて途中で終わると、exit 0・SUCCESS でも失敗にする', () => {
+	test('fails even with exit 0 and SUCCESS when an operation was denied and the run ended midway', () => {
 		const judged = judgeAgyRun(
 			processResult(
 				resultEvent({
@@ -473,7 +476,7 @@ describe('judgeAgyRun', () => {
 			message: expect.stringContaining('許可されていない操作（Bash）'),
 		});
 		expect(judged.notes).toContain('拒否された操作: Bash');
-		// 最終応答があっても、途中で打ち切られた不完全なレビューかもしれないので失敗にする
+		// Fails even with a final response, because it may be an incomplete review that was cut off
 		expect(
 			judgeAgyRun(
 				processResult(
@@ -488,7 +491,7 @@ describe('judgeAgyRun', () => {
 		).toEqual({ ok: false, message: expect.stringContaining('（Edit）') });
 	});
 
-	test('MCP の拒否は、拒否された対象と、この Run・次の Run への足し方を案内する（再実行は勧めない）', () => {
+	test('for an MCP denial, shows the denied target and how to add it to this Run and the next (does not suggest a rerun)', () => {
 		const judged = judgeAgyRun(
 			processResult(
 				[
@@ -498,7 +501,7 @@ describe('judgeAgyRun', () => {
 				].join('\n'),
 			),
 			30,
-			// 関係のないルールを渡していても、足りない対象として案内する
+			// Even when unrelated rules were passed, it is reported as a missing target
 			['mcp(j-quants-doc-mcp/*)'],
 		);
 		if (judged.outcome.ok) throw new Error('失敗のはず');
@@ -513,7 +516,7 @@ describe('judgeAgyRun', () => {
 		expect(judged.notes).toContain('拒否された対象: mcp(supabase/execute_sql)、mcp(fmp/quote)');
 	});
 
-	test('渡した許可ルールに入っている対象が拒否されたら、利用者の agy の設定を確かめるよう案内する', () => {
+	test('when a target covered by the allow rules passed is denied, suggests checking the agy settings of the user', () => {
 		const judged = judgeAgyRun(
 			processResult([mcpDeniedStep('supabase', 'apply_migration'), mcpDeniedResult].join('\n')),
 			30,
@@ -525,10 +528,10 @@ describe('judgeAgyRun', () => {
 		expect(judged.outcome.message).not.toContain('--agy-allow-rule');
 	});
 
-	test('MCP の拒否で対象が読み取れないか、名前にシェルで意味を持つ文字があれば、対象を載せずにログの見方を案内する', () => {
+	test('when the target of an MCP denial cannot be read or its name has characters with meaning in a shell, shows how to read the log without the target', () => {
 		for (const stream of [
 			mcpDeniedResult,
-			// agy の出力の文字列を、そのままコマンドの例に入れない（空白のあるもの・無いもの）
+			// Strings from agy's output never go straight into an example command (with and without spaces)
 			[mcpDeniedStep("x'; rm -rf ~; '", 'tool name'), mcpDeniedResult].join('\n'),
 			[mcpDeniedStep('srv', "q';id;'"), mcpDeniedResult].join('\n'),
 			[mcpDeniedStep('srv$(id)', 'q'), mcpDeniedResult].join('\n'),
@@ -541,7 +544,7 @@ describe('judgeAgyRun', () => {
 			expect(judged.outcome.message).toContain('permission check failed for mcp');
 			expect(judged.outcome.message).not.toMatch(/rm -rf|id;|\$\(id\)|`id`/);
 		}
-		// 載せてよい対象と混ざっていれば、載せてよい対象だけを案内する
+		// When mixed with targets that may be shown, only those are shown
 		const mixed = judgeAgyRun(
 			processResult(
 				[

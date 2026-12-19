@@ -37,7 +37,7 @@ const dispositions: DispositionsFile = {
 	],
 };
 
-// 記入の決まりの例文（データ行ではない）と、実データ行
+// The example in the entry rules (not a data row) and actual data rows
 const todoText = [
 	'- Codex の所見から来た項目は「発見元」を `review-loop <Run ID> <所見 ID>` と書く（例: `review-loop 2026-10-16.183005 R1-2`）。',
 	'| ID | 日付 | 発見元 | 対象 | 内容 | 範囲外とした理由 | 状態 |',
@@ -48,14 +48,14 @@ const todoText = [
 ].join('\n');
 
 describe('hasOutOfScopeRecord', () => {
-	test('一覧の実データ行に Run ID と所見 ID の組があるときだけ記録とみなす', () => {
+	test('counts as recorded only when an actual data row of the list has the pair of Run ID and finding ID', () => {
 		expect(hasOutOfScopeRecord(todoText, RUN_ID, 'R1-3')).toBe(true);
-		// 例文にしか無い ID
+		// An ID that appears only in the example
 		expect(hasOutOfScopeRecord(todoText, RUN_ID, 'R1-2')).toBe(false);
-		// 別 Run の同じ ID
+		// The same ID in another Run
 		expect(hasOutOfScopeRecord(todoText, RUN_ID, 'R1-1')).toBe(false);
 		expect(hasOutOfScopeRecord(todoText, RUN_ID, 'R1-30')).toBe(true);
-		// R1-30 の行は R1-3 の記録ではない（R1-3 の行を除いた一覧で確かめる）
+		// The R1-30 row is not a record of R1-3 (checked with a list without the R1-3 row)
 		expect(
 			hasOutOfScopeRecord(
 				todoText
@@ -66,7 +66,7 @@ describe('hasOutOfScopeRecord', () => {
 				'R1-3',
 			),
 		).toBe(false);
-		// 所見 ID の直後が数字でなければ、その所見の記録とみなす
+		// Counts as a record of the finding when the finding ID is not directly followed by a digit
 		expect(
 			hasOutOfScopeRecord(
 				todoText.replace('R1-3 |', 'R1-3x |'),
@@ -78,7 +78,7 @@ describe('hasOutOfScopeRecord', () => {
 });
 
 describe('validateDispositions', () => {
-	test('全所見に対応があり、却下と範囲外に根拠と記録があれば合格', () => {
+	test('passes when every finding has a disposition and rejected and out-of-scope ones have grounds and a record', () => {
 		expect(
 			validateDispositions({
 				runId: RUN_ID,
@@ -91,7 +91,7 @@ describe('validateDispositions', () => {
 		).toEqual([]);
 	});
 
-	test('ラウンド違い・根拠なし・重複・不明な ID・記録なし・未記入を個別に挙げる', () => {
+	test('lists wrong round, missing grounds, duplicates, unknown IDs, missing records and missing entries individually', () => {
 		const problems = validateDispositions({
 			runId: RUN_ID,
 			round: 1,
@@ -106,7 +106,7 @@ describe('validateDispositions', () => {
 				],
 			},
 			outOfScopeFile: 'docs/out-of-scope-todo.md',
-			// 例文だけがある状態（実データ行なし）
+			// Only the example is present (no actual data rows)
 			outOfScopeTodoText: todoText.split('\n').slice(0, 3).join('\n'),
 		});
 		expect(problems).toEqual([
@@ -121,7 +121,7 @@ describe('validateDispositions', () => {
 });
 
 describe('checkNoneAllowed', () => {
-	test('所見が 0 件のときだけ --none を通し、所見があれば対応表を書くよう求める', () => {
+	test('allows --none only with zero findings and asks for the dispositions to be written when there are findings', () => {
 		expect(checkNoneAllowed(0, '.tmp/x.json')).toBeNull();
 		expect(checkNoneAllowed(2, '.tmp/x.json')).toBe(
 			'所見が 2 件あるため --none は使えません。対応表を .tmp/x.json に書いてください',
@@ -130,7 +130,7 @@ describe('checkNoneAllowed', () => {
 });
 
 describe('decideNextPhase', () => {
-	test('直すものが無ければ完了へ、あれば次のラウンドへ、上限なら依頼者の判断へ', () => {
+	test('moves to completion with nothing to fix, otherwise to the next round, or to the requester at the limit', () => {
 		const withoutAddressed = dispositions.items.filter(
 			(item) => item.disposition !== 'addressed',
 		);
@@ -155,7 +155,7 @@ describe('decideNextPhase', () => {
 });
 
 describe('outOfScopeTemplate', () => {
-	test('雛形の例文と見出し行は、どの所見の記録ともみなされない', () => {
+	test('does not count the example and header row of the template as a record of any finding', () => {
 		expect(hasOutOfScopeRecord(outOfScopeTemplate(), RUN_ID, 'R1-1')).toBe(
 			false,
 		);

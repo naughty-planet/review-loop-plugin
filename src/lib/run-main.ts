@@ -1,4 +1,4 @@
-/** CLI の入口。出力の言語を決めてから本体を動かす */
+/** Entry point of the CLIs. Decides the output language, then runs the command itself */
 import { join } from 'node:path';
 import { PROJECT_CONFIG_PATH } from './config';
 import { readTextIfExists } from './fs';
@@ -7,8 +7,9 @@ import { DEFAULT_LANGUAGE, isLanguage, type Language, setLanguage } from './i18n
 import { errorMessage } from './util';
 
 /**
- * 出力の言語。引数の `--language`、設定ファイルの `language`、既定の順に見る。設定の検証より前に使うので、
- * 読めない設定ファイルや不正な値は無視する（間違いの報告は、あとの検証に任せる）
+ * Output language. Looks at the `--language` argument, then `language` in the settings file, then the default. It
+ * is used before the settings are validated, so an unreadable settings file or an invalid value is ignored
+ * (reporting the mistake is left to the later validation)
  */
 export const detectLanguage = async (
 	args: readonly string[],
@@ -28,7 +29,7 @@ export const detectLanguage = async (
 	}
 };
 
-/** 失敗はメッセージだけを stderr に出し、終了コード 1 にする */
+/** On failure, writes only the message to stderr and sets exit code 1 */
 export const runMain = async (
 	main: (args: readonly string[]) => Promise<void>,
 ): Promise<void> => {

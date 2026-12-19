@@ -2,7 +2,7 @@
 	"name": "review-loop-plugin",
 	"private": true,
 	"type": "module",
-	"description": "Claude Code プラグイン review-loop の開発用パッケージ（配布物は plugins/review-loop）",
+	"description": "Development package for the review-loop Claude Code plugin (the distributed files are in plugins/review-loop)",
 	"license": "MIT",
 	"scripts": {
 		"build": "bun scripts/build.ts",

@@ -1,7 +1,8 @@
 /**
- * レビュアー（Codex・agy）に渡すレビュー依頼文を `src/assets/reviewer-prompt.md` の雛形から組み立てる。
- * 文面を script が組むのは、ラウンドごとに範囲（全体 / 前回からの差分）と前回の対応表を
- * 機械的に差し込み、LLM が書く依頼書は 1 回目の「diff から読めない意図」だけに保つため。
+ * Builds the review prompt passed to the reviewers (Codex, agy) from the template `src/assets/reviewer-prompt.md`.
+ * The script composes the text so that the scope (everything / the diff since the previous round) and the previous
+ * dispositions are inserted mechanically in each round, and the request written by the LLM stays limited to the
+ * first round's "intent that cannot be read from the diff".
  */
 import type { Disposition } from './dispositions';
 import { DISPOSITION_LABELS } from './dispositions';
@@ -19,27 +20,30 @@ export type ReviewerPromptInput = {
 	runId: string;
 	round: number;
 	tree: string;
-	/** 2 回目以降の「前回のスナップショット」。1 回目は null */
+	/** The "previous snapshot" from the second round on. null in the first round */
 	previousTree: string | null;
-	/** write-review-request が書いた依頼書の本文 */
+	/** Body of the request written by write-review-request */
 	request: string;
 	previousRound: readonly PreviousRoundEntry[];
-	/** perform-code-review スキルの本文（frontmatter を除く）。レビュアーにファイルを読ませず、プロンプトに埋め込む */
+	/**
+	 * Body of the perform-code-review skill (without frontmatter). Embedded in the prompt instead of having the
+	 * reviewer read a file
+	 */
 	reviewerGuide: string;
-	/** 規約ファイル（リポジトリルートからの相対）。無ければ空配列 */
+	/** Convention files (relative to the repository root). An empty array if there are none */
 	conventionFiles: readonly string[];
-	/** 所見などの文章を書かせる言語 */
+	/** Language in which findings and other prose are to be written */
 	language: Language;
 	lintCommand: string | null;
 	testCommand: string | null;
 };
 
-/** 依頼文（英語の雛形）に書く言語の名前 */
+/** Name of the language as written in the prompt (an English template) */
 const LANGUAGE_NAMES: Record<Language, string> = { ja: 'Japanese', en: 'English' };
 
 const PLACEHOLDER_PATTERN = /\{\{([A-Z_]+)\}\}/g;
 
-/** `{{KEY}}` を values で置き換える。雛形に未知の差し込み先が残っていれば失敗させる */
+/** Replaces `{{KEY}}` with values. Fails if an unknown placeholder remains in the template */
 export const interpolateTemplate = (
 	template: string,
 	values: Record<string, string>,
@@ -95,7 +99,7 @@ export const renderProjectSection = (
 	return lines.join('\n');
 };
 
-/** SKILL.md の先頭の YAML frontmatter を除いた本文 */
+/** Body of SKILL.md without the leading YAML frontmatter */
 export const stripFrontmatter = (markdown: string): string =>
 	markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
 

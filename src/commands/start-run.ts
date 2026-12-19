@@ -1,13 +1,15 @@
 /**
- * review-loop の Run を開始する（`.tmp/review-loop/<run>/state.json` を作る）。
+ * Starts a review-loop Run (creates `.tmp/review-loop/<run>/state.json`).
  *
- *   bun dist/start-run.mjs --task "<一言>" [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--language <ja|en>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]
+ *   bun dist/start-run.mjs --task "<one line>" [--reviewers <codex,agy>] [--model <model>] [--effort <effort>] [--agy-model <model>] [--agy-effort <effort>] [--language <ja|en>] [--max-rounds <n>] [--auto-commit <true|false>] [--timeout-minutes <n>]
  *
- * `--model` / `--effort` は Codex の、`--agy-model` / `--agy-effort` は agy の上書き。
+ * `--model` / `--effort` override the settings for Codex, and `--agy-model` / `--agy-effort` those for agy.
  *
- * 進行中の Run があるうちは新しい Run を作らない（Stop フックがどの Run を見張るか曖昧になる）。
- * 開始時点の未コミット変更は、レビューにもコミットにも含まれるので一覧して警告する。
- * Run には Claude Code のセッション ID（CLAUDE_CODE_SESSION_ID）を記録し、Stop フックが別セッションの Run を縛らないようにする。
+ * No new Run is created while one is in progress (it would be ambiguous which Run the Stop hook watches).
+ * Uncommitted changes at the start are included in both the review and the commit, so they are listed with a
+ * warning.
+ * The Claude Code session ID (CLAUDE_CODE_SESSION_ID) is recorded in the Run so that the Stop hook does not hold
+ * back another session's Run.
  */
 import { type ReviewLoopConfig, describeConfig, loadConfig } from '../lib/config';
 import {
@@ -109,7 +111,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	});
 
 	const { states, invalid } = await listRunStates(workDir);
-	// 読めない状態ファイルを無視して始めると、進行中の Run を見落として二重に始めてしまう
+	// Starting while ignoring unreadable state files could overlook a Run in progress and start a second one
 	if (invalid.length > 0) {
 		throw new Error(
 			t(
@@ -137,7 +139,7 @@ export const main = async (args: readonly string[]): Promise<void> => {
 	const git = createGitRunner(root);
 	const baseCommit = await revParse(git, 'HEAD');
 	await ensureWorkDir(workDir);
-	// 作業用ファイルがスナップショットに入ると、毎ラウンドの差分とコミットに紛れ込む
+	// If working files got into the snapshot, they would end up in every round's diff and in the commit
 	if (!(await isIgnored(git, `${WORK_DIR_RELATIVE}/${STATE_FILE_NAME}`))) {
 		throw new Error(
 			t(

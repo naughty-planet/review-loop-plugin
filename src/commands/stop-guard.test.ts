@@ -24,7 +24,7 @@ const makeState = (overrides: Partial<RunState> = {}): RunState =>
 	});
 
 describe('decideStopGuard', () => {
-	test('見張る Run が無ければ止めてよい', () => {
+	test('stopping is allowed when there is no Run to watch', () => {
 		expect(decideStopGuard({ states: [], now, context: idle })).toEqual({
 			block: false,
 			note: null,
@@ -51,7 +51,7 @@ describe('decideStopGuard', () => {
 		if (decision.block) {
 			expect(decision.reason).toContain('2026-10-16.183005');
 			expect(decision.reason).toContain('次の工程: ');
-			// 工程ごとの次の手順（ラウンドに応じたファイル名）
+			// Next step for each phase (with the file name for the round)
 			expect(decision.reason).toContain(nextStep);
 			expect(decision.reason).toContain('pause-run.mjs');
 			expect(decision.reason).toContain('--abort');
@@ -71,7 +71,7 @@ describe('decideStopGuard', () => {
 		).toBe(false);
 	});
 
-	test('バックグラウンドのコマンドが動いている間と、一時停止中は止めてよい', () => {
+	test('stopping is allowed while a background command is running and while paused', () => {
 		const waiting = decideStopGuard({
 			states: [makeState({ phase: 'reviewing' })],
 			now,
@@ -88,7 +88,7 @@ describe('decideStopGuard', () => {
 		).toBe(false);
 	});
 
-	test('別セッションの Run は見張らない。セッションが分からない側があれば見張る', () => {
+	test('does not watch a Run of another session, but does when the session is unknown on either side', () => {
 		const otherSession: HookContext = {
 			...idle,
 			sessionId: 'session-b',
@@ -116,7 +116,7 @@ describe('decideStopGuard', () => {
 		).toBe(true);
 	});
 
-	test('24 時間更新の無い Run は見張らず、複数あれば新しい Run を見る', () => {
+	test('does not watch Runs not updated for 24 hours, and looks at the newest when there are several', () => {
 		const stale = new Date(now.getTime() - STALE_RUN_MS - 1000).toISOString();
 		expect(
 			decideStopGuard({
@@ -139,7 +139,7 @@ describe('decideStopGuard', () => {
 });
 
 describe('readHookContext', () => {
-	test('セッション ID と実行中のバックグラウンド処理の有無を読み、読めない入力は不明として扱う', () => {
+	test('reads the session ID and whether background work is running, and treats unreadable input as unknown', () => {
 		expect(
 			readHookContext({
 				session_id: 'abc',

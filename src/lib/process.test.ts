@@ -5,7 +5,7 @@ import { runProcess } from './process';
 const cwd = tmpdir();
 
 describe('runProcess', () => {
-	test('標準入力を渡し、標準出力・標準エラー・終了コードを集める', async () => {
+	test('passes stdin and collects stdout, stderr and the exit code', async () => {
 		const result = await runProcess(
 			'sh',
 			['-c', 'cat; echo err >&2; exit 3'],
@@ -19,13 +19,13 @@ describe('runProcess', () => {
 		});
 	});
 
-	test('打ち切り時間を過ぎたら止めて timedOut を立てる', async () => {
+	test('stops the process after the time limit and sets timedOut', async () => {
 		const result = await runProcess('sleep', ['5'], { cwd, timeoutMs: 50 });
 		expect(result.timedOut).toBe(true);
 		expect(result.exitCode).toBeNull();
 	});
 
-	test('onSpawn が終わるまで結果を返さず、失敗したら子を止めて reject する', async () => {
+	test('does not return the result until onSpawn finishes, and stops the child and rejects when it fails', async () => {
 		const order: string[] = [];
 		await runProcess('true', [], {
 			cwd,
@@ -46,9 +46,9 @@ describe('runProcess', () => {
 		).rejects.toThrow('書けない');
 	});
 
-	test('コマンドが無ければ reject する', async () => {
+	test('rejects when the command does not exist', async () => {
 		await expect(
 			runProcess('review-loop-no-such-command', [], { cwd }),
-		).rejects.toThrow(); // 文言は Node と Bun で違う
+		).rejects.toThrow(); // the message differs between Node and Bun
 	});
 });

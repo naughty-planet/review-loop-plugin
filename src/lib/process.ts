@@ -1,7 +1,10 @@
-/** 子プロセスの起動（Bun.spawn）。標準出力・標準エラーを文字列で集め、打ち切り時間で止める */
+/**
+ * Starting child processes (Bun.spawn). Collects stdout and stderr as strings and stops the process at the time
+ * limit
+ */
 
 export type ProcessResult = {
-	/** シグナルで終わったときは null */
+	/** null when terminated by a signal */
 	exitCode: number | null;
 	timedOut: boolean;
 	stdout: string;
@@ -11,14 +14,14 @@ export type ProcessResult = {
 export type ProcessOptions = {
 	cwd: string;
 	env?: Record<string, string | undefined>;
-	/** 標準入力に渡す文字列。省略時は標準入力を閉じる */
+	/** String passed to stdin. When omitted, stdin is closed */
 	input?: string;
 	timeoutMs?: number;
-	/** 起動直後に pid を受け取る。失敗したら子プロセスを止めてその失敗を返す */
+	/** Receives the pid right after startup. If it fails, the child process is stopped and that failure is returned */
 	onSpawn?: (pid: number) => Promise<void>;
 };
 
-/** コマンドが見つからないなど、起動そのものに失敗したら reject する（Bun.spawn は同期で投げる） */
+/** Rejects when startup itself fails, for example because the command is not found (Bun.spawn throws synchronously) */
 export const runProcess = async (
 	command: string,
 	args: readonly string[],
@@ -43,14 +46,15 @@ export const runProcess = async (
 					child.kill();
 				}, options.timeoutMs);
 	try {
-		// 子が出力で詰まらないよう、onSpawn を待つ前から読み始める
+		// Start reading before awaiting onSpawn so that the child does not block on its output
 		const outputs = Promise.all([
 			new Response(child.stdout).text(),
 			new Response(child.stderr).text(),
 			child.exited,
 		]);
 		if (options.onSpawn) {
-			// onSpawn の書き込みが終わる前に結果を返すと、呼び出し元の後続の書き込みを古い内容で上書きされ得る
+			// Returning the result before onSpawn finishes writing could let its older contents overwrite the caller's later
+			// write
 			try {
 				await options.onSpawn(child.pid);
 			} catch (error) {

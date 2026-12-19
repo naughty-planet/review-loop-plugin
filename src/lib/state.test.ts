@@ -26,8 +26,8 @@ const makeState = (overrides: Partial<RunState> = {}): RunState =>
 	makeRunState(overrides);
 
 describe('buildRunId', () => {
-	test('指定したタイムゾーンの日付と時刻で Run ID を作る', () => {
-		// UTC では前日（10/16）の時刻。JST の日付（10/17）で作る
+	test('builds the Run ID from the date and time in the given time zone', () => {
+		// A time that is the previous day (10/16) in UTC. Built with the JST date (10/17)
 		const now = new Date('2026-10-16T15:45:17Z');
 		expect(buildRunId(now, 'Asia/Tokyo')).toBe('2026-10-17.004517');
 		expect(buildRunId(now, 'UTC')).toBe('2026-10-16.154517');
@@ -36,14 +36,14 @@ describe('buildRunId', () => {
 		);
 	});
 
-	test('作業用ファイルは Run ごとのディレクトリに置く', () => {
+	test('places working files in a directory per Run', () => {
 		expect(runFileDisplayPath('2026-10-17.004517', '2.result.json')).toBe(
 			'.tmp/review-loop/2026-10-17.004517/2.result.json',
 		);
 	});
 });
 
-describe('状態ファイルの読み書き', () => {
+describe('reading and writing state files', () => {
 	let workDir: string;
 
 	beforeAll(async () => {
@@ -54,7 +54,7 @@ describe('状態ファイルの読み書き', () => {
 		await rm(workDir, { recursive: true, force: true });
 	});
 
-	test('書いた状態を読み戻し、終わった Run は進行中に数えない。壊れたファイルは名前だけ報告する', async () => {
+	test('reads back the written state, does not count finished Runs as in progress, and reports broken files by name only', async () => {
 		const now = new Date('2026-10-16T10:00:00Z');
 		await writeRunState(
 			makeState({ runId: '2026-10-16.180000', phase: 'done' }),
@@ -69,7 +69,7 @@ describe('状態ファイルの読み書き', () => {
 		const brokenPath = runFilePath(workDir, '2026-10-16.190000', STATE_FILE_NAME);
 		await mkdir(join(workDir, '2026-10-16.190000'));
 		await writeFile(brokenPath, '{broken', 'utf8');
-		// Run ID の形でないディレクトリと、状態ファイルの無い Run は無視する
+		// Directories that are not in Run ID form and Runs without a state file are ignored
 		await mkdir(join(workDir, 'other'));
 		await mkdir(join(workDir, '2026-10-16.200000'));
 
@@ -86,7 +86,7 @@ describe('状態ファイルの読み書き', () => {
 		]);
 		expect(active.updatedAt).toBe(now.toISOString());
 		expect(await readRunState('2026-10-16.183005', workDir)).toEqual(active);
-		// 書き込みで作業用ディレクトリの .gitignore も置かれる
+		// Writing also creates the .gitignore of the working directory
 		expect(await readFile(join(workDir, '.gitignore'), 'utf8')).toBe('*\n');
 		await expect(resolveRunState(undefined, workDir)).rejects.toThrow(
 			'読めない状態ファイル',
@@ -95,7 +95,7 @@ describe('状態ファイルの読み書き', () => {
 		expect(await resolveRunState(undefined, workDir)).toEqual(active);
 	});
 
-	test('状態ファイルの Run ID とディレクトリ名が違えば読めないものとして扱う', async () => {
+	test('treats the state file as unreadable when its Run ID differs from the directory name', async () => {
 		const dir = join(workDir, 'mismatch');
 		await writeRunState(makeState({ runId: '2026-10-16.183005' }), dir);
 		await mkdir(join(dir, '2026-10-16.090000'));
@@ -108,7 +108,7 @@ describe('状態ファイルの読み書き', () => {
 		]);
 	});
 
-	test('一時停止は paused だけを立て、次の書き込みで解除される', async () => {
+	test('a pause sets only paused and is cleared by the next write', async () => {
 		const paused = await writePausedRunState(
 			makeState({ runId: '2026-10-16.183005', phase: 'triaging', round: 1 }),
 			workDir,
@@ -124,7 +124,7 @@ describe('状態ファイルの読み書き', () => {
 		);
 	});
 
-	test('進行中の Run が無い・複数あるときは --run を求め、無い Run・形の違う ID は読めない', async () => {
+	test('asks for --run when no Run or several Runs are in progress, and cannot read a missing Run or a malformed ID', async () => {
 		const dir = join(workDir, 'multiple');
 		await expect(resolveRunState(undefined, dir)).rejects.toThrow(
 			'進行中の Run がありません',
@@ -142,7 +142,7 @@ describe('状態ファイルの読み書き', () => {
 		);
 	});
 
-	test('ensureWorkDir は既存の .gitignore を上書きしない', async () => {
+	test('ensureWorkDir does not overwrite an existing .gitignore', async () => {
 		const dir = join(workDir, 'ignore');
 		await mkdir(dir);
 		await writeFile(join(dir, '.gitignore'), '*\n!keep\n');
@@ -151,8 +151,8 @@ describe('状態ファイルの読み書き', () => {
 	});
 });
 
-describe('古い形の状態ファイル', () => {
-	test('レビュアーが Codex だけだった頃の Run（reviewPid・トップレベルの model）を今の形で読む', () => {
+describe('state files in old shapes', () => {
+	test('reads a Run from when Codex was the only reviewer (reviewPid, top-level model) in the current shape', () => {
 		const { reviewPids: _, config, ...current } = makeRunState();
 		const { reviewers: __, codex: ___, agy: ____, ...restConfig } = config;
 		const legacy = {
@@ -165,11 +165,11 @@ describe('古い形の状態ファイル', () => {
 		expect(state.config.reviewers).toEqual(['codex']);
 		expect(state.config.codex).toEqual({ model: 'gpt-5.5', reasoningEffort: 'high' });
 		expect(v.parse(RunStateSchema, { ...legacy, reviewPid: null }).reviewPids).toEqual({});
-		// 今の形はそのまま
+		// The current shape is left as is
 		expect(v.parse(RunStateSchema, makeRunState())).toEqual(makeRunState());
 	});
 
-	test('agy.allowRules が無かった頃（0.5.1 まで）の Run を、許可ルールなしとして読む', () => {
+	test('reads a Run from before agy.allowRules existed (up to 0.5.1) as having no allow rules', () => {
 		const current = makeRunState();
 		const { allowRules: _, ...agy } = {
 			...current.config.agy,
@@ -185,7 +185,7 @@ describe('古い形の状態ファイル', () => {
 });
 
 describe('parseAgyAllowRules', () => {
-	test('カンマ区切りの MCP の許可ルールを読み、設定と同じ検証で拒否する', () => {
+	test('reads comma-separated MCP allow rules and rejects them with the same validation as the settings', () => {
 		expect(parseAgyAllowRules(undefined)).toBeUndefined();
 		expect(parseAgyAllowRules('mcp(supabase/execute_sql), mcp(fmp/*)')).toEqual([
 			'mcp(supabase/execute_sql)',
@@ -200,7 +200,7 @@ describe('parseAgyAllowRules', () => {
 });
 
 describe('parseReviewerList', () => {
-	test('カンマ区切りのレビュアーを読み、知らない名前は拒否する', () => {
+	test('reads comma-separated reviewers and rejects unknown names', () => {
 		expect(parseReviewerList(undefined)).toBeUndefined();
 		expect(parseReviewerList('codex, agy')).toEqual(['codex', 'agy']);
 		expect(() => parseReviewerList('codex,gemini')).toThrow(

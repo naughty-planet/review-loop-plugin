@@ -3,7 +3,7 @@ import { DEFAULT_CONFIG } from '../lib/config';
 import { buildInitialState } from './start-run';
 
 describe('buildInitialState', () => {
-	test('実装中・ラウンド 0・スナップショット無しで始まり、セッション ID を持つ', () => {
+	test('starts implementing, at round 0 and without snapshots, and has the session ID', () => {
 		const now = new Date('2026-10-16T09:30:05Z');
 		const state = buildInitialState({
 			runId: '2026-10-16.183005',

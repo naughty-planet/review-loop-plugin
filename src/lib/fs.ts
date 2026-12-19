@@ -1,9 +1,9 @@
-/** review-loop が使う読み書きだけを持つ（Bun.file / Bun.write） */
+/** Only the reads and writes that review-loop uses (Bun.file / Bun.write) */
 
 export const isNotFoundError = (error: unknown): boolean =>
 	error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
-/** ファイルの本文。無ければ null（それ以外の失敗はそのまま投げる） */
+/** Contents of the file, or null if it does not exist (any other failure is thrown as is) */
 export const readTextIfExists = async (path: string): Promise<string | null> => {
 	try {
 		return await Bun.file(path).text();
@@ -13,7 +13,7 @@ export const readTextIfExists = async (path: string): Promise<string | null> => 
 	}
 };
 
-/** 親ディレクトリが無ければ Bun.write が作る */
+/** Bun.write creates the parent directory if it is missing */
 export const writeText = async (path: string, text: string): Promise<void> => {
 	await Bun.write(path, text);
 };

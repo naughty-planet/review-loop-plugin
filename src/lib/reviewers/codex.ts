@@ -1,9 +1,10 @@
 /**
- * Codex CLI（`codex exec`）の起動。`codex review` は対象の指定とカスタム指示を同時に受け付けず、
- * 出力形式の指示にも従わなかった（2026-10-16 実測）ので、`codex exec` に `--output-schema` で
- * 最終応答の形を固定させる。プロンプトは引数の長さ制限を避けて stdin（`-`）で渡す。
- * 利用者の `~/.codex/config.toml` の sandbox_mode に関係なく、レビューでは必ず
- * `-s read-only` を付ける。`--ephemeral` でセッションを保存せず、Codex アプリの一覧に残さない。
+ * Runs the Codex CLI (`codex exec`). `codex review` did not accept a target together with custom instructions and
+ * did not follow output format instructions either (measured on 2026-10-16), so `codex exec` is used with
+ * `--output-schema` to fix the shape of the final response. The prompt is passed on stdin (`-`) to avoid the
+ * argument length limit.
+ * Reviews always use `-s read-only`, whatever sandbox_mode is in the user's `~/.codex/config.toml`. `--ephemeral`
+ * keeps the session from being saved, so it does not show up in the Codex app's list.
  */
 import { readTextIfExists } from '../fs';
 import { type ProcessResult, runProcess } from '../process';
@@ -41,11 +42,14 @@ export const buildCodexExecArgs = (input: CodexExecArgsInput): string[] => [
 export type CodexExecOptions = {
 	cwd: string;
 	timeoutMs: number;
-	/** 起動直後に pid を受け取る（状態ファイルに記録して、再実行時の生存確認に使う）。失敗したら子プロセスを止める */
+	/**
+	 * Receives the pid right after startup (recorded in the state file and used to check whether it is alive on a
+	 * rerun). If it fails, the child process is stopped
+	 */
 	onSpawn?: (pid: number) => Promise<void>;
 };
 
-/** `codex` が見つからないなど起動に失敗したら reject する */
+/** Rejects if startup fails, for example because `codex` is not found */
 export const runCodexExec = (
 	args: readonly string[],
 	prompt: string,
@@ -58,7 +62,7 @@ export const runCodexExec = (
 		onSpawn: options.onSpawn,
 	});
 
-/** Codex のレビュアー。利用者の作業ツリーで読み取り専用のサンドボックスに入れて動かす */
+/** The Codex reviewer. Runs in the user's working tree inside a read-only sandbox */
 export const codexReviewer: Reviewer = {
 	id: 'codex',
 	run: async (invocation) => {

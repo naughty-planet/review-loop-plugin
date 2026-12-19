@@ -42,9 +42,11 @@ export const parseJsonWith = <TSchema extends v.GenericSchema>(
 };
 
 /**
- * 次の工程として LLM に示すコマンド。ビルド済みの `dist/<name>.mjs` から実行されていれば同じディレクトリの
- * 絶対パスを示す（プラグインのキャッシュの場所は環境ごとに違うので、決め打ちせずに実行中のファイルから求める）。
- * パスは空白などを含むときだけ引用符で囲む（権限の allow 規則 `Bash(bun <パス> *)` と同じ形に保つ）。
+ * Command shown to the LLM as the next step. When running from a built `dist/<name>.mjs`, it shows the absolute
+ * path in the same directory (the plugin cache is in a different place in each environment, so the path is derived
+ * from the running file instead of being hard-coded).
+ * The path is quoted only when it contains spaces or the like (to keep the same form as the allow rule
+ * `Bash(bun <path> *)`).
  */
 export const scriptCommand = (name: string): string => {
 	const entry = process.argv[1];
@@ -68,7 +70,7 @@ export type ParsedFlags = {
 	switches: Set<string>;
 };
 
-/** `--flag value` と `--switch` だけを受け付ける。位置引数・重複・値の欠落は使い方のエラーにする */
+/** Accepts only `--flag value` and `--switch`. Positional arguments, duplicates and missing values are usage errors */
 export const parseFlags = (
 	args: readonly string[],
 	spec: FlagSpec,

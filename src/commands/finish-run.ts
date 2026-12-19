@@ -1,12 +1,14 @@
 /**
- * Run の締め。レビュー済みのスナップショットと作業ツリーが同じことを確かめ、コミットメッセージと変更の一覧を
- * 出して確認待ちにする。`--commit` で `git add -A` → `git commit -F` を行う（リポジトリの git フックはそのまま走る）。
- * autoCommit=false の Run では、確認待ちを経ずに `--commit` はできない。
+ * Wraps up a Run. Checks that the reviewed snapshot and the working tree are the same, shows the commit message
+ * and the list of changes, and waits for confirmation. `--commit` runs `git add -A` → `git commit -F` (the
+ * repository's git hooks run as usual).
+ * In a Run with autoCommit=false, `--commit` is not possible without going through the confirmation first.
  *
  *   bun dist/finish-run.mjs [--run <run-id>] [--message-file <path>] [--commit] [--abort]
  *
- * レビュー後の変更が範囲外の記録ファイルへの追記だけなら（対応表の検証がその追記を要求するため、レビュー後に
- * 必ず起きる）レビュー済みとして扱う。それ以外の変更は request-review での再レビューを求める。
+ * If the only changes since the review are additions to the out-of-scope record file, they count as reviewed
+ * (validating the dispositions requires those additions, so they always come after the review). Any other change
+ * requires a new review with request-review.
  */
 import { readTextIfExists } from '../lib/fs';
 import {
@@ -37,7 +39,7 @@ import { t } from '../lib/i18n';
 
 const usage = (): string =>
 	`Usage: ${scriptCommand('finish-run')} [--run <run-id>] [--message-file <path>] [--commit] [--abort]`;
-/** 件名の上限。多くのツールが 72 文字を超える件名を折り返す・切り詰める */
+/** Maximum length of the subject. Many tools wrap or truncate subjects longer than 72 characters */
 const SUBJECT_MAX_LENGTH = 72;
 
 export const validateCommitMessage = (message: string): string[] => {
@@ -61,7 +63,10 @@ export const validateCommitMessage = (message: string): string[] => {
 	return problems;
 };
 
-/** レビュー後の変更が範囲外の記録ファイルだけか（変更が無い場合は対象外） */
+/**
+ * Whether the out-of-scope record file is the only change since the review (not applicable when there are no
+ * changes)
+ */
 export const isOnlyOutOfScopeRecordChange = (
 	changedPaths: readonly string[],
 	outOfScopeFile: string,
@@ -69,13 +74,17 @@ export const isOnlyOutOfScopeRecordChange = (
 	changedPaths.length > 0 &&
 	changedPaths.every((path) => path === outOfScopeFile);
 
-/** レビュー済みの本文を先頭にそのまま残した末尾への追記だけを許す（削除・既存行の書き換えは再レビューへ） */
+/**
+ * Allows only additions at the end that keep the reviewed text unchanged at the start (deleting or rewriting
+ * existing lines needs a new review)
+ */
 export const isAppendOnlyChange = (before: string, after: string): boolean =>
 	after.length > before.length && after.startsWith(before);
 
 /**
- * 締められるか。完了準備（ready_to_finish）か、確認待ち（awaiting_confirmation）での --commit だけを通す。autoCommit=false の
- * Run は、確認待ちを経ずに --commit できない（依頼者が差分を見る前にコミットと push を走らせない）。締められないときは理由を返す。
+ * Whether the Run can be finished. Only ready_to_finish, or --commit while awaiting_confirmation, goes through. A
+ * Run with autoCommit=false cannot --commit without going through the confirmation (so that commit and push do not
+ * run before the requester sees the diff). Returns the reason when it cannot be finished.
  */
 export const checkFinishable = (input: {
 	runId: string;
@@ -104,9 +113,10 @@ export const checkFinishable = (input: {
 };
 
 /**
- * `git add -A` でステージし、index のツリーがレビュー済みのツリーと同じことを確かめる。スナップショットは HEAD から作った
- * 一時 index の内容だが、コミットは本物の index から作られる。index に `git add -f` された無視ファイルなど、スナップショットに
- * 含まれない内容が残っていると、レビュー外の内容をコミットしてしまうので止める。
+ * Stages with `git add -A` and checks that the tree of the index is the same as the reviewed tree. The snapshot is
+ * the contents of a temporary index made from HEAD, but the commit is made from the real index. If the index holds
+ * contents missing from the snapshot, such as an ignored file added with `git add -f`, unreviewed contents would
+ * be committed, so it stops.
  */
 export const stageReviewedTree = async (
 	git: RunGit,
@@ -124,7 +134,10 @@ export const stageReviewedTree = async (
 	}
 };
 
-/** コミット後に upstream が HEAD と一致するか（post-commit フックなどで push されたか）を報告する文 */
+/**
+ * Message reporting whether upstream matches HEAD after the commit (whether a post-commit hook or the like has
+ * pushed)
+ */
 export const describePushState = (
 	upstream: { exitCode: number; stdout: string },
 	headAfter: string,

@@ -1,6 +1,8 @@
 /**
- * script の出力の言語。文言は `t('日本語', 'English')` のように 2 言語を並べて書き、片方だけ直して食い違うのを防ぐ。
- * 言語は実行ごとに 1 つで、入口（run-main.ts）が引数か設定ファイルから決め、Run の状態を読んだら、その Run の設定に合わせる。
+ * Language of the script output. Each message is written in both languages side by side, as in
+ * `t('<Japanese>', 'English')`, so that one is not edited without the other.
+ * There is one language per execution: the entry point (run-main.ts) picks it from the arguments or the settings
+ * file, and once a Run's state is read it switches to that Run's setting.
  */
 export const LANGUAGES = ['ja', 'en'] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -16,10 +18,10 @@ export const setLanguage = (language: Language): void => {
 export const isLanguage = (value: unknown): value is Language =>
 	(LANGUAGES as readonly unknown[]).includes(value);
 
-/** 今の言語の文言 */
+/** The message in the current language */
 export const t = (ja: string, en: string): string => (current === 'en' ? en : ja);
 
-/** 読むたびに今の言語で引く表。モジュールの読み込み時に言語を固定しない */
+/** A table looked up in the current language on every read, so that the language is not fixed when the module loads */
 export const localizedRecord = <K extends string>(
 	ja: Record<K, string>,
 	en: Record<K, string>,

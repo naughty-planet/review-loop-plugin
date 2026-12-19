@@ -22,7 +22,7 @@ const makeState = (overrides: Partial<RunState> = {}): RunState =>
 	});
 
 describe('REVIEWABLE_PHASES', () => {
-	test('実装中・対応中・失敗後に加え、完了準備と確認待ちからも再レビューできる', () => {
+	test('a new review is possible from ready to finish and awaiting confirmation, as well as while implementing, addressing and after a failure', () => {
 		const expected: RunPhase[] = [
 			'implementing',
 			'fixing',
@@ -38,7 +38,7 @@ describe('isStaleReviewing', () => {
 	const dead = () => false;
 	const alive = () => true;
 
-	test('reviewing のまま、保存した打ち切り時間を過ぎたときだけ中断とみなす', () => {
+	test('counts as interrupted only when still reviewing after the saved time limit', () => {
 		expect(isStaleReviewing(makeState(), now, dead)).toBe(false);
 		expect(
 			isStaleReviewing(
@@ -47,7 +47,7 @@ describe('isStaleReviewing', () => {
 				dead,
 			),
 		).toBe(true);
-		// 打ち切り時間は state の値で判定する（CLI の上書きで 60 分に伸ばした Run は 60 分まで待つ）
+		// The time limit is judged by the value in state (a Run extended to 60 minutes by a CLI override waits 60 minutes)
 		expect(
 			isStaleReviewing(
 				makeState({
@@ -67,7 +67,7 @@ describe('isStaleReviewing', () => {
 		).toBe(false);
 	});
 
-	test('記録した pid のどれかが生きていれば、打ち切り時間を過ぎても待つ', () => {
+	test('waits past the time limit while any of the recorded pids is alive', () => {
 		const overdue = makeState({
 			updatedAt: '2026-10-16T09:00:00.000Z',
 			reviewPids: { codex: 12345, agy: 23456 },
@@ -82,7 +82,7 @@ describe('checkReviewRequest', () => {
 	const dead = () => false;
 	const alive = () => true;
 
-	test('対応中なら次のラウンドを依頼する', () => {
+	test('requests the next round while addressing', () => {
 		expect(
 			checkReviewRequest({
 				state: makeState({ phase: 'fixing', round: 1 }),
@@ -92,7 +92,7 @@ describe('checkReviewRequest', () => {
 		).toMatchObject({ ok: true, round: 2, staleReviewing: false });
 	});
 
-	test('ラウンドの上限に達した Run は、--max-rounds で上限を延ばしたときだけ再開する', () => {
+	test('a Run that reached the round limit resumes only when --max-rounds raises the limit', () => {
 		const reached = makeState({ phase: 'max_rounds', round: 5 });
 		expect(
 			checkReviewRequest({ state: reached, now, extendedMaxRounds: undefined }),
@@ -117,7 +117,7 @@ describe('checkReviewRequest', () => {
 		});
 	});
 
-	test('完了準備からの再レビューでも、上限を超えるラウンドは依頼しない', () => {
+	test('a new review from ready to finish does not request a round beyond the limit either', () => {
 		expect(
 			checkReviewRequest({
 				state: makeState({ phase: 'ready_to_finish', round: 5 }),
@@ -131,7 +131,7 @@ describe('checkReviewRequest', () => {
 		});
 	});
 
-	test('レビュー中の Run は、打ち切り時間を過ぎてレビュアーも終わっていたときだけ同じラウンドをやり直す', () => {
+	test('a Run under review redoes the same round only when the time limit has passed and the reviewers have ended too', () => {
 		const running = makeState({ round: 1, reviewPids: { codex: 12345 } });
 		expect(
 			checkReviewRequest({
@@ -145,7 +145,7 @@ describe('checkReviewRequest', () => {
 			message: expect.stringContaining('はレビューを実行中です'),
 		});
 		const overdue = { ...running, updatedAt: '2026-10-16T09:00:00.000Z' };
-		// 打ち切り時間を過ぎても、レビュアーが動いていれば二重に起動しない
+		// Even past the time limit, it is not started twice while a reviewer is running
 		expect(
 			checkReviewRequest({
 				state: overdue,
@@ -169,12 +169,12 @@ describe('checkReviewRequest', () => {
 });
 
 describe('resolveRoundReviewers', () => {
-	test('設定の順のまま、--skip-reviewer で外したレビュアーを除く', () => {
+	test('keeps the order of the settings and leaves out reviewers given with --skip-reviewer', () => {
 		expect(resolveRoundReviewers(['codex', 'agy'], [])).toEqual(['codex', 'agy']);
 		expect(resolveRoundReviewers(['codex', 'agy'], ['agy'])).toEqual(['codex']);
 	});
 
-	test('この Run に無いレビュアーを外す指定と、全員を外す指定は拒否する', () => {
+	test('rejects skipping a reviewer that is not in this Run and skipping all of them', () => {
 		expect(() => resolveRoundReviewers(['codex'], ['agy'])).toThrow(
 			'この Run のレビュアー（codex）でないもの',
 		);
@@ -194,7 +194,7 @@ describe('addAgyAllowRules', () => {
 			},
 		});
 
-	test('その Run の agy.allowRules に足し、重複は足さない。指定が無ければ state をそのまま返す', () => {
+	test('adds to agy.allowRules of the Run without duplicates, and returns state as is when nothing is given', () => {
 		const state = withAgy(['mcp(supabase/*)']);
 		expect(addAgyAllowRules(state, undefined)).toBe(state);
 		const added = addAgyAllowRules(state, ['mcp(fmp/quote)', 'mcp(supabase/*)']);
@@ -202,11 +202,11 @@ describe('addAgyAllowRules', () => {
 			...state.config.agy,
 			allowRules: ['mcp(supabase/*)', 'mcp(fmp/quote)'],
 		});
-		// 元の state は書き換えない
+		// The original state is not modified
 		expect(state.config.agy.allowRules).toEqual(['mcp(supabase/*)']);
 	});
 
-	test('agy がレビュアーでない Run では拒否する', () => {
+	test('rejects it in a Run where agy is not a reviewer', () => {
 		expect(() => addAgyAllowRules(makeState(), ['mcp(fmp/quote)'])).toThrow(
 			'--agy-allow-rule は agy がレビュアーの Run でだけ使えます（この Run のレビュアー: codex）',
 		);
@@ -232,7 +232,7 @@ describe('isReusableRun', () => {
 		effort: run.effort,
 	};
 
-	test('同じレビュアー・ツリー・範囲・モデル・effort のときだけ使い回す', () => {
+	test('reuses only with the same reviewer, tree, scope, model and effort', () => {
 		expect(isReusableRun(run, expected)).toBe(true);
 		expect(isReusableRun(run, { ...expected, tree: 'c'.repeat(40) })).toBe(false);
 		expect(isReusableRun(run, { ...expected, previousTree: 'a'.repeat(40) })).toBe(false);

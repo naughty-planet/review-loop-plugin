@@ -1,9 +1,11 @@
 /**
- * レビュー結果。`src/assets/review-result.schema.json` で各レビュアー（Codex・agy）の最終応答の形を固定し、
- * ここでは同じ形を Valibot で検証して、全レビュアーの所見を 1 つの一覧にまとめ、`R<ラウンド>-<番号>` の ID を振った
- * 保存形式にする。ID は script が振る（LLM に採番させると重複・欠番が起きる）。レビュアーをまたいだ重複は
- * script では除かず（言い回しが違う所見を機械的に同一視できない）、同じ箇所への所見に目印を付けて精査に任せる。
- * JSON スキーマとこのファイルの列挙値のずれは review-result.test.ts が突き合わせる。
+ * Review results. `src/assets/review-result.schema.json` fixes the shape of each reviewer's (Codex, agy) final
+ * response; this file validates the same shape with Valibot, merges the findings of all reviewers into one list,
+ * and converts them to the saved form with IDs of the form `R<round>-<number>`. The script assigns the IDs (an LLM
+ * numbering them produces duplicates and gaps). Duplicates across reviewers are not removed by the script
+ * (differently worded findings cannot be equated mechanically); findings on the same place are marked and left to
+ * triage.
+ * review-result.test.ts checks that the enum values in the JSON schema and in this file do not drift apart.
  */
 import * as v from 'valibot';
 import { REVIEWER_IDS, REVIEWER_LABELS, type ReviewerId } from './config';
@@ -24,12 +26,14 @@ export const EVIDENCE_LABELS = localizedRecord<(typeof EVIDENCE_KINDS)[number]>(
 	{ source: 'read in the source', measured: 'measured', inferred: 'inferred' },
 );
 
-/** 削除行への指摘や新規ファイル全体への指摘で 0 を許す */
+/** 0 is allowed, for findings on deleted lines or on a whole new file */
 const LineNumberSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
 
-// title・file・body の空文字の拒否と行番号の下限は、JSON スキーマ（src/assets/review-result.schema.json）には書いていない。
-// 各 CLI の構造化出力が minLength などを受け付けるか確かめていないため（受け付けないと毎回のレビューが失敗する）。
-// 食い違う応答はここで拒否し、review_failed（同じコマンドで再実行できる）にする。
+// The JSON schema (src/assets/review-result.schema.json) does not state that title, file and body must be
+// non-empty, nor the lower bound of line numbers.
+// It has not been verified whether each CLI's structured output accepts minLength and the like (if it did not,
+// every review would fail).
+// Responses that violate this are rejected here and become review_failed (the same command can be run again).
 const ReviewerFindingSchema = v.object({
 	severity: v.picklist(FINDING_SEVERITIES),
 	scope: v.picklist(FINDING_SCOPES),
@@ -42,7 +46,10 @@ const ReviewerFindingSchema = v.object({
 	evidence: v.picklist(EVIDENCE_KINDS),
 });
 
-/** 各レビュアーの最終応答（Codex は `--output-schema`、agy は `--json-schema` で形を指定したもの） */
+/**
+ * Final response of each reviewer (its shape is specified with `--output-schema` for Codex and `--json-schema` for
+ * agy)
+ */
 export const ReviewerOutputSchema = v.object({
 	verdict: v.picklist(REVIEW_VERDICTS),
 	summary: v.string(),
@@ -53,8 +60,8 @@ export const ReviewerOutputSchema = v.object({
 export type ReviewerOutput = v.InferOutput<typeof ReviewerOutputSchema>;
 
 /**
- * 1 人のレビュアーの、1 ラウンドの結果（`<round>.<reviewer>.output.json`）。同じラウンドをやり直すとき、
- * 同じツリー・同じモデルと effort で成功していた結果は使い回し、失敗したレビュアーだけを動かす。
+ * One reviewer's result for one round (`<round>.<reviewer>.output.json`). When the same round is redone, results
+ * that succeeded with the same tree, model and effort are reused, and only the reviewers that failed are run.
  */
 export const ReviewerRunSchema = v.object({
 	reviewer: v.picklist(REVIEWER_IDS),
@@ -72,13 +79,16 @@ export const FINDING_ID_PATTERN = /^R\d+-\d+$/;
 
 export const ReviewFindingSchema = v.object({
 	id: v.pipe(v.string(), v.regex(FINDING_ID_PATTERN)),
-	/** 所見を出したレビュアー。レビュアーが Codex だけだった頃の結果には無いので codex とみなす */
+	/**
+	 * Reviewer that reported the finding. Results from when Codex was the only reviewer lack it, so they count as
+	 * codex
+	 */
 	reviewer: v.optional(v.picklist(REVIEWER_IDS), 'codex'),
 	...ReviewerFindingSchema.entries,
 });
 export type ReviewFinding = v.InferOutput<typeof ReviewFindingSchema>;
 
-/** レビュアーごとの判定と要約 */
+/** Verdict and summary per reviewer */
 export const ReviewerSummarySchema = v.object({
 	reviewer: v.picklist(REVIEWER_IDS),
 	model: v.nullable(v.string()),
@@ -92,8 +102,9 @@ export const ReviewerSummarySchema = v.object({
 export type ReviewerSummary = v.InferOutput<typeof ReviewerSummarySchema>;
 
 /**
- * `.tmp/review-loop/<run>/<round>.result.json` の形（全レビュアーの所見をまとめたもの）。
- * レビュアーが Codex だけだった頃の結果は `reviews` を持たない（読むのは所見だけなので空として扱う）。
+ * Shape of `.tmp/review-loop/<run>/<round>.result.json` (the findings of all reviewers merged).
+ * Results from when Codex was the only reviewer have no `reviews` (only the findings are read, so it is treated as
+ * empty).
  */
 export const ReviewResultSchema = v.object({
 	runId: v.string(),
@@ -101,7 +112,7 @@ export const ReviewResultSchema = v.object({
 	tree: ObjectNameSchema,
 	previousTree: v.nullable(ObjectNameSchema),
 	reviewedAt: v.pipe(v.string(), v.isoTimestamp()),
-	/** 1 人でも needs_attention なら needs_attention */
+	/** needs_attention if even one reviewer says needs_attention */
 	verdict: v.picklist(REVIEW_VERDICTS),
 	findings: v.array(ReviewFindingSchema),
 	reviews: v.optional(v.array(ReviewerSummarySchema), []),
@@ -116,7 +127,10 @@ export type ReviewResultMeta = Pick<
 export const buildFindingId = (round: number, index: number): string =>
 	`R${round}-${index}`;
 
-/** レビュアーの結果を、渡された順（設定の reviewers の順）に 1 つの一覧へまとめて通し番号を振る */
+/**
+ * Merges the reviewers' results into one list in the order given (the order of reviewers in the settings) and
+ * numbers them consecutively
+ */
 export const mergeReviewerRuns = (
 	runs: readonly ReviewerRun[],
 	meta: ReviewResultMeta,
@@ -149,13 +163,14 @@ export const mergeReviewerRuns = (
 	};
 };
 
-/** 「同じ箇所」とみなす、指摘の開始行の差の上限 */
+/** Maximum difference between start lines for findings to count as "the same place" */
 const SAME_PLACE_LINE_DISTANCE = 2;
 
 /**
- * 同じ箇所への所見か。行の範囲が重なり、開始行も近いものに限る（関数全体やファイル全体を指す所見を
- * 範囲の重なりだけで結ぶと、ほとんどの所見に目印が付いて役に立たない。2026-12-03 の実際のレビューで確認）。
- * 0（ファイル全体・新規ファイル全体）への所見には付けない。
+ * Whether two findings are on the same place. Limited to those whose line ranges overlap and whose start lines are
+ * close (linking findings that point at a whole function or file by range overlap alone would mark almost every
+ * finding and be useless; confirmed in an actual review on 2026-12-03).
+ * Findings on line 0 (a whole file or a whole new file) are not marked.
  */
 const isSamePlace = (a: ReviewFinding, b: ReviewFinding): boolean =>
 	a.line_start > 0 &&
@@ -164,7 +179,7 @@ const isSamePlace = (a: ReviewFinding, b: ReviewFinding): boolean =>
 	a.line_start <= Math.max(b.line_start, b.line_end) &&
 	b.line_start <= Math.max(a.line_start, a.line_end);
 
-/** 別のレビュアーが同じファイルの同じ箇所に出した所見（重複かどうかは精査で判断する） */
+/** Findings by another reviewer on the same place in the same file (triage decides whether they are duplicates) */
 export const findOverlappingFindings = (
 	finding: ReviewFinding,
 	findings: readonly ReviewFinding[],
@@ -191,7 +206,7 @@ const listOrNone = (items: readonly string[]): string[] =>
 
 const reviewerLabel = (id: ReviewerId): string => REVIEWER_LABELS[id];
 
-/** request-review が標準出力に出す、LLM が精査するための一覧 */
+/** The list that request-review writes to stdout for the LLM to triage */
 export const renderReviewResult = (result: ReviewResult): string => {
 	const counts = countBySeverity(result.findings);
 	const multiple = result.reviews.length > 1;

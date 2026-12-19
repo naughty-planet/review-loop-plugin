@@ -12,7 +12,7 @@ import {
 } from './config';
 
 describe('applyConfigOverrides', () => {
-	test('既定値に設定ファイルの値を重ね、undefined の上書きは無視する', () => {
+	test('layers the settings file on the defaults and ignores undefined overrides', () => {
 		expect(
 			applyConfigOverrides(
 				{ maxRounds: 3, testCommand: 'yarn test' },
@@ -29,7 +29,7 @@ describe('applyConfigOverrides', () => {
 		);
 	});
 
-	test('知らない項目・列挙に無い値・リポジトリの外を指すパスは拒否する', () => {
+	test('rejects unknown keys, values outside the enums, and paths pointing outside the repository', () => {
 		expect(() => applyConfigOverrides({ maxRound: 3 }, {})).toThrow(
 			'.claude/review-loop.json の形式が不正です',
 		);
@@ -48,7 +48,7 @@ describe('applyConfigOverrides', () => {
 });
 
 describe('language', () => {
-	test('既定は日本語で、設定ファイル、引数の順に上書きし、ja / en 以外は拒否する', () => {
+	test('defaults to Japanese, is overridden by the settings file and then the argument, and rejects anything but ja / en', () => {
 		expect(applyConfigOverrides({}, {}).language).toBe('ja');
 		const config = applyConfigOverrides({ language: 'en' }, {});
 		expect(config.language).toBe('en');
@@ -61,7 +61,7 @@ describe('language', () => {
 		);
 	});
 
-	test('language が無かった頃（0.6.1 まで）の Run は日本語にし、保存済みの値は変えない', () => {
+	test('treats Runs from before language existed (up to 0.6.1) as Japanese and leaves saved values unchanged', () => {
 		const { language: _, ...old } = DEFAULT_CONFIG;
 		expect(migrateStoredConfig(old)).toEqual(DEFAULT_CONFIG);
 		expect(migrateStoredConfig({ ...DEFAULT_CONFIG, language: 'en' })).toEqual({
@@ -71,8 +71,8 @@ describe('language', () => {
 	});
 });
 
-describe('レビュアーの設定', () => {
-	test('既定は Codex だけで、reviewers で agy を足し、レビュアーごとのモデルと effort を重ねる', () => {
+describe('reviewer settings', () => {
+	test('defaults to Codex only, adds agy through reviewers, and layers model and effort per reviewer', () => {
 		expect(DEFAULT_CONFIG.reviewers).toEqual(['codex']);
 		const config = applyConfigOverrides(
 			{
@@ -97,14 +97,14 @@ describe('レビュアーの設定', () => {
 		expect(applyConfigOverrides({ reviewers: ['agy'] }, {}).reviewers).toEqual([
 			'agy',
 		]);
-		// 引数の reviewers は設定ファイルの値を置き換える
+		// reviewers given as an argument replaces the value in the settings file
 		expect(
 			applyConfigOverrides({ reviewers: ['codex'] }, { reviewers: ['agy'] })
 				.reviewers,
 		).toEqual(['agy']);
 	});
 
-	test('トップレベルの model / reasoningEffort は codex.* の別名として受け付け、両方の書き方は拒否する', () => {
+	test('accepts top-level model / reasoningEffort as aliases of codex.* and rejects using both forms', () => {
 		expect(
 			applyConfigOverrides({ model: 'gpt-5.5', reasoningEffort: 'low' }, {})
 				.codex,
@@ -112,14 +112,14 @@ describe('レビュアーの設定', () => {
 		expect(() =>
 			applyConfigOverrides({ model: 'a', codex: { model: 'b' } }, {}),
 		).toThrow('古い書き方');
-		// 引数の上書きは古い書き方より強い
+		// Overrides from arguments beat the old form
 		expect(
 			applyConfigOverrides({ model: 'a' }, { codex: { model: 'b' } }).codex
 				.model,
 		).toBe('b');
 	});
 
-	test('空・重複・知らないレビュアー、レビュアーに合わない effort は拒否する', () => {
+	test('rejects empty, duplicate and unknown reviewers, and efforts that do not fit the reviewer', () => {
 		expect(() => applyConfigOverrides({ reviewers: [] }, {})).toThrow(
 			'1 つ以上',
 		);
@@ -137,7 +137,7 @@ describe('レビュアーの設定', () => {
 		).toThrow('形式が不正です');
 	});
 
-	test('古い Run の状態ファイルの設定は、Codex だけのレビュアーの形に読み替える', () => {
+	test('reads the settings in the state file of an old Run as a Codex-only reviewer setup', () => {
 		const { reviewers, codex, agy, ...rest } = DEFAULT_CONFIG;
 		expect(
 			migrateStoredConfig({ ...rest, model: 'gpt-5.5', reasoningEffort: 'high' }),
@@ -146,14 +146,14 @@ describe('レビュアーの設定', () => {
 			codex: { model: 'gpt-5.5', reasoningEffort: 'high' },
 		});
 		expect(migrateStoredConfig(DEFAULT_CONFIG)).toEqual(DEFAULT_CONFIG);
-		// readPaths・linkPaths が無かった頃（0.4.0）の Run
+		// A Run from before readPaths and linkPaths existed (0.4.0)
 		expect(
 			migrateStoredConfig({
 				...DEFAULT_CONFIG,
 				agy: { model: 'm', effort: null },
 			}),
 		).toEqual({ ...DEFAULT_CONFIG, agy: { ...DEFAULT_CONFIG.agy, model: 'm' } });
-		// allowRules が無かった頃（0.5.1 まで）の Run。保存済みの readPaths・linkPaths はそのまま残す
+		// A Run from before allowRules existed (up to 0.5.1). The saved readPaths and linkPaths are kept as they are
 		expect(
 			migrateStoredConfig({
 				...DEFAULT_CONFIG,
@@ -175,8 +175,8 @@ describe('レビュアーの設定', () => {
 	});
 });
 
-describe('agy のサンドボックスに見せる場所', () => {
-	test('readPaths は絶対パスか ~/ 始まり、linkPaths はリポジトリ内の相対パス（.git は不可）だけを受け付ける', () => {
+describe('locations shown to the agy sandbox', () => {
+	test('accepts only absolute or ~/ paths for readPaths, and only relative paths inside the repository (not .git) for linkPaths', () => {
 		const config = applyConfigOverrides(
 			{
 				agy: {
@@ -198,7 +198,7 @@ describe('agy のサンドボックスに見せる場所', () => {
 			).toThrow('.claude/review-loop.json の形式が不正です');
 	});
 
-	test('agy が有効で指定があるときだけ、設定の要約に載せる', () => {
+	test('appear in the settings summary only when agy is enabled and they are set', () => {
 		const line = '- agy のサンドボックスに見せる場所: 読み取り ~/.local/bin / 複製 なし';
 		expect(
 			describeConfig(
@@ -214,8 +214,8 @@ describe('agy のサンドボックスに見せる場所', () => {
 	});
 });
 
-describe('agy に渡す許可ルール', () => {
-	test('既定は空で、mcp(サーバー/ツール) と mcp(サーバー/*) だけを受け付ける', () => {
+describe('allow rules passed to agy', () => {
+	test('default to empty and accept only mcp(server/tool) and mcp(server/*)', () => {
 		expect(DEFAULT_CONFIG.agy.allowRules).toEqual([]);
 		const allowRules = [
 			'mcp(supabase/*)',
@@ -227,17 +227,17 @@ describe('agy に渡す許可ルール', () => {
 			allowRules,
 		);
 		for (const rule of [
-			// 全許可と、ツール名の一部だけの *
+			// Allowing everything, and * for only part of a tool name
 			'mcp(*)',
 			'mcp(*/*)',
 			'mcp(*/execute_sql)',
 			'mcp(supabase/list_*)',
-			// サーバーかツールが無い
+			// Server or tool missing
 			'mcp(supabase)',
 			'mcp(supabase/)',
 			'mcp(/execute_sql)',
 			'mcp()',
-			// agy が読めない形（黙って無視され、拒否が再発する）
+			// Forms agy cannot parse (silently ignored, so the denial would recur)
 			'mcp (supabase/execute_sql)',
 			'mcp(supabase/execute_sql) ',
 			'mcp(supabase/execute sql)',
@@ -245,9 +245,9 @@ describe('agy に渡す許可ルール', () => {
 			'mcp(supabase/execute_sql',
 			'supabase/execute_sql',
 			'',
-			// カンマは --agy-allow-rule の区切り
+			// A comma separates rules in --agy-allow-rule
 			'mcp(supabase/a,b)',
-			// mcp 以外は、コピーとサンドボックスの外に届くので受け付けない
+			// Anything but mcp is rejected because it reaches outside the copy and the sandbox
 			'command(git status)',
 			'command(*)',
 			'read_url(example.com)',
@@ -263,7 +263,7 @@ describe('agy に渡す許可ルール', () => {
 		);
 	});
 
-	test('agy が有効で指定があるときだけ、設定の要約に載せる（サンドボックスに見せる場所とは別の行）', () => {
+	test('appear in the settings summary only when agy is enabled and they are set (on a separate line from the sandbox locations)', () => {
 		const line = '- agy に渡す許可ルール: mcp(supabase/*), mcp(j-quants-doc-mcp/*)';
 		const agy = { allowRules: ['mcp(supabase/*)', 'mcp(j-quants-doc-mcp/*)'] };
 		const summary = describeConfig(applyConfigOverrides({ reviewers: ['agy'], agy }, {}));
@@ -277,7 +277,7 @@ describe('agy に渡す許可ルール', () => {
 });
 
 describe('loadConfig', () => {
-	test('設定ファイルが無ければ既定値、あれば重ね、壊れていれば失敗する', async () => {
+	test('returns the defaults without a settings file, layers it when present, and fails when it is broken', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'review-loop-config-'));
 		try {
 			expect(await loadConfig(dir)).toEqual(DEFAULT_CONFIG);
@@ -300,7 +300,7 @@ describe('loadConfig', () => {
 });
 
 describe('resolveConventionFiles', () => {
-	test('明示されていればそのまま、null ならあるものだけを既定の順で返す', async () => {
+	test('returns the files as given when explicit, and only the existing ones in the default order when null', async () => {
 		const exists = async (path: string) => path === 'CLAUDE.md';
 		expect(
 			await resolveConventionFiles({ conventionFiles: null }, exists),

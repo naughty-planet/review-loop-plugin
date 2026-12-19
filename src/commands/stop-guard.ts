@@ -1,13 +1,17 @@
 /**
- * Claude Code の Stop フック（hooks/hooks.json から bun で呼ぶ）。review-loop の Run が途中（LLM の作業待ちの工程）の
- * ままターンを終えようとしたら、次の工程を理由にして続行させる。判断は純粋関数 decideStopGuard に寄せ、main は入出力だけを行う。
+ * Claude Code Stop hook (called with bun from hooks/hooks.json). When a turn is about to end while a review-loop
+ * Run is midway (in a phase waiting for the LLM's work), it makes the LLM continue, giving the next step as the
+ * reason. The decision lives in the pure function decideStopGuard; main only handles input and output.
  *
- * - 標準入力: Claude Code が渡す JSON。`cwd` のリポジトリの `.tmp/review-loop/` を見る（git リポジトリの外なら何もしない）。
- *   `session_id` が Run を始めたセッション（CLAUDE_CODE_SESSION_ID）と違えば別セッションの Run なので見張らない。
- *   `background_tasks` に実行中のものがあれば（レビューをバックグラウンドで待っている間）止めてよい
- * - 標準出力: 続行させるときだけ `{"decision":"block","reason":...}`。それ以外は何も出さない（= 止めてよい）
- * - フック自身の失敗は stderr に書いて終了コード 0 にする（フックの不具合でセッションを縛らない）
- * - 24 時間更新の無い Run は見張らない（昔の Run の残骸で止まらないようにする）
+ * - stdin: the JSON passed by Claude Code. Looks at `.tmp/review-loop/` of the repository in `cwd` (does nothing
+ *   outside a git repository). If `session_id` differs from the session that started the Run
+ *   (CLAUDE_CODE_SESSION_ID), the Run belongs to another session and is not watched. If `background_tasks` has
+ *   something running (while waiting for a review in the background), stopping is allowed
+ * - stdout: `{"decision":"block","reason":...}` only when making it continue. Otherwise prints nothing (= stopping
+ *   is allowed)
+ * - Failures of the hook itself are written to stderr with exit code 0 (so that a bug in the hook does not hold
+ *   the session back)
+ * - Runs not updated for 24 hours are not watched (so that leftovers of old Runs do not block stopping)
  */
 import * as v from 'valibot';
 import { findRepoRoot } from '../lib/git';
@@ -35,12 +39,15 @@ const HookInputSchema = v.looseObject({
 
 export type HookContext = {
 	sessionId: string | null;
-	/** セッションの作業ディレクトリ。無ければフックのプロセスの cwd を使う */
+	/** Working directory of the session. If absent, the cwd of the hook process is used */
 	cwd: string | null;
 	backgroundTaskRunning: boolean;
 };
 
-/** フックの入力から、見張りに使う値だけを読む。読めない入力は「セッション不明・実行中の処理なし」として扱う */
+/**
+ * Reads only the values needed for watching from the hook input. Unreadable input is treated as "session unknown,
+ * nothing running"
+ */
 export const readHookContext = (input: unknown): HookContext => {
 	const result = v.safeParse(HookInputSchema, input);
 	if (!result.success) {
@@ -59,7 +66,7 @@ export type StopGuardDecision =
 	| { block: false; note: string | null }
 	| { block: true; reason: string };
 
-/** Run とフックの両方でセッションが分かっていて、違うときだけ別セッションの Run とみなす */
+/** Treats a Run as another session's only when the session is known for both the Run and the hook and they differ */
 const belongsToSession = (state: RunState, sessionId: string | null): boolean =>
 	state.sessionId === null ||
 	sessionId === null ||
@@ -140,7 +147,7 @@ export const decideStopGuard = (input: {
 	};
 };
 
-/** 標準入力をすべて読む。端末から直接起動されたとき（TTY）は待たずに空として扱う */
+/** Reads all of stdin. When started directly from a terminal (TTY), it does not wait and treats it as empty */
 const readStdin = async (): Promise<string> => {
 	if (process.stdin.isTTY) return '';
 	const chunks: Buffer[] = [];
