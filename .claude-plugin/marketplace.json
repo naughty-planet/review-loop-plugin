@@ -12,7 +12,7 @@
 			"name": "review-loop",
 			"source": "./plugins/review-loop",
 			"description": "Implementation -> review by Codex and/or Gemini (via Antigravity CLI) -> triage and fixes -> re-review of the diff only, repeated until no findings need action, through to commit confirmation. A Stop hook keeps the loop from stopping midway. Output in Japanese or English",
-			"version": "0.7.0",
+			"version": "0.7.1",
 			"category": "development"
 		}
 	]
